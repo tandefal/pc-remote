@@ -25,12 +25,23 @@ public partial class MainWindow : Window
         ComputerNameBox.Text = settings.ComputerName;
         AutoStartCheck.IsChecked = AutoStartService.IsEnabled();
         VersionText.Text = "PC Remote " + UpdateService.CurrentVersion;
+        AccentChoice.ItemsSource = ThemeService.Accents;
+        AccentChoice.SelectedItem = ThemeService.FindAccent(settings.AccentId);
+        ThemeService.ApplyAccent(this, ThemeService.FindAccent(settings.AccentId));
         RefreshDevices();
         server.StateChanged += (_, state) => Dispatcher.Invoke(() =>
         {
             ServerStatusText.Text = state.ServerRunning ? "Работает" : "Остановлен";
             DiscoveryStatusText.Text = state.DiscoveryRunning ? "Доступно" : "Недоступно";
         });
+    }
+
+    private async void AccentChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded || AccentChoice.SelectedItem is not ThemeService.Accent accent) return;
+        ThemeService.ApplyAccent(this, accent);
+        lock (_settings) _settings.AccentId = accent.Id;
+        await _store.SaveAsync(_settings);
     }
 
     public void SetServerError(string message)
@@ -67,7 +78,20 @@ public partial class MainWindow : Window
     private void ShowSettings(object s, RoutedEventArgs e) => ShowPanel(SettingsPanel);
     private void OnSourceInitialized(object? sender, EventArgs e) => ThemeService.ApplyWindow(this);
     private void ShowPanel(UIElement panel) { HomeButton.Tag = panel == HomePanel ? "Selected" : null; DevicesButton.Tag = panel == DevicesPanel ? "Selected" : null; SettingsButton.Tag = panel == SettingsPanel ? "Selected" : null; HomePanel.Visibility = DevicesPanel.Visibility = SettingsPanel.Visibility = Visibility.Collapsed; panel.Visibility = Visibility.Visible; }
-    private void RefreshDevices() { lock (_settings) { DevicesList.ItemsSource = null; DevicesList.ItemsSource = _settings.Devices.Select(x => new { x.Id, x.Name, LastSeenDisplay = x.LastSeenUtc is null ? "Ещё не подключалось" : $"Последнее подключение: {x.LastSeenUtc.Value.ToLocalTime():g}" }).ToList(); DeviceCountText.Text = _settings.Devices.Count.ToString(); } }
+    private void RefreshDevices()
+    {
+        lock (_settings)
+        {
+            DevicesList.ItemsSource = _settings.Devices.Select(x => new
+            {
+                x.Id, x.Name,
+                LastSeenDisplay = x.LastSeenUtc is null ? "Ещё не подключалось" : $"Последнее подключение: {x.LastSeenUtc.Value.ToLocalTime():g}"
+            }).ToList();
+            DeviceCountText.Text = _settings.Devices.Count.ToString();
+            DevicesCountBadge.Text = $"Привязано: {_settings.Devices.Count}";
+            DevicesEmpty.Visibility = _settings.Devices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
 
     private void CreatePairing(object s, RoutedEventArgs e)
     {
@@ -75,6 +99,7 @@ public partial class MainWindow : Window
         PairingCard.Visibility = Visibility.Collapsed;
         PairingInterfaceBox.ItemsSource = ServerHost.GetPairingInterfaces();
         PairingCard.Visibility = Visibility.Visible;
+        AddPhoneButton.IsEnabled = false;
         if (PairingInterfaceBox.Items.Count > 0) PairingInterfaceBox.SelectedIndex = 0;
         else UpdatePairingCode();
     }
@@ -108,7 +133,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ClosePairing(object s, RoutedEventArgs e) { _pairing.CancelSession(); PairingCard.Visibility = Visibility.Collapsed; RefreshDevices(); }
+    private void ClosePairing(object s, RoutedEventArgs e) { _pairing.CancelSession(); PairingCard.Visibility = Visibility.Collapsed; AddPhoneButton.IsEnabled = true; RefreshDevices(); }
     private async void RevokeDevice(object s, RoutedEventArgs e) { if ((s as FrameworkElement)?.Tag is string id && System.Windows.MessageBox.Show("Отвязать это устройство? Доступ будет прекращён немедленно.", "PC Remote", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes) { lock (_settings) _settings.Devices.RemoveAll(x => x.Id == id); await _store.SaveAsync(_settings); RefreshDevices(); } }
     private void AutoStartChanged(object s, RoutedEventArgs e) { if (!IsLoaded) return; AutoStartService.SetEnabled(AutoStartCheck.IsChecked == true); }
     private async void SaveName(object s, RoutedEventArgs e) { var value = ComputerNameBox.Text.Trim(); if (value.Length is < 1 or > 64) { System.Windows.MessageBox.Show("Имя должно содержать от 1 до 64 символов.", "PC Remote"); return; } _settings.ComputerName = value; await _store.SaveAsync(_settings); ComputerNameText.Text = value; await _server.RefreshAdvertisementAsync(); }

@@ -5,6 +5,7 @@ public sealed class AppSettings
     public string ComputerId { get; set; } = Guid.NewGuid().ToString("N");
     public string ComputerName { get; set; } = Environment.MachineName;
     public int Port { get; set; } = 49821;
+    public string AccentId { get; set; } = "mint";
     public List<TrustedDevice> Devices { get; set; } = [];
     public List<string> PairedInterfaceIds { get; set; } = [];
     public string? CertificatePfx { get; set; }

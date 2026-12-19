@@ -18,7 +18,6 @@ import java.util.Locale
 fun MonitoringPanel(state: UiState) {
     val metrics = state.monitoring
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Состояние системы", style = MaterialTheme.typography.titleLarge)
         if (!state.online) Text("Нет соединения · Нет данных", color = MaterialTheme.colorScheme.onSurfaceVariant)
         DeviceCard("Процессор", metrics?.cpu, state.history) { it.cpu }
         if (metrics?.gpus.isNullOrEmpty()) DeviceCard("Видеокарта", null, emptyList()) { null }
@@ -43,7 +42,7 @@ fun MonitoringPanel(state: UiState) {
 
 @Composable
 private fun MonitorCard(content: @Composable ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+    RemoteCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
 }

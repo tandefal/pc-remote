@@ -2,7 +2,7 @@
         Title="PC Remote" Width="1060" Height="760" MinWidth="820" MinHeight="600" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True" SnapsToDevicePixels="True" SourceInitialized="OnSourceInitialized" Background="{DynamicResource PageBrush}" Foreground="{DynamicResource TextBrush}" Closing="OnClosing">
   <Grid>
     <Grid.ColumnDefinitions><ColumnDefinition Width="224"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-    <Border Background="{DynamicResource NavBrush}" Padding="18">
+    <Border Background="{DynamicResource NavBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0" Padding="18">
       <DockPanel LastChildFill="False">
         <StackPanel DockPanel.Dock="Top">
           <StackPanel Orientation="Horizontal" Margin="8,8,8,28"><TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="24" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/><TextBlock Text="PC Remote" FontSize="21" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center"/></StackPanel>
@@ -10,7 +10,23 @@
           <Button x:Name="DevicesButton" Style="{StaticResource NavigationButton}" HorizontalContentAlignment="Left" Click="ShowDevices"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8EA;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="28"/><TextBlock Text="Устройства"/></StackPanel></Button>
           <Button x:Name="SettingsButton" Style="{StaticResource NavigationButton}" HorizontalContentAlignment="Left" Click="ShowSettings"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="28"/><TextBlock Text="Настройки"/></StackPanel></Button>
         </StackPanel>
-        <TextBlock DockPanel.Dock="Bottom" Text="Локально и безопасно" Foreground="{DynamicResource SecondaryTextBrush}" Margin="8"/>
+        <StackPanel DockPanel.Dock="Bottom" Margin="8">
+          <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Margin="0,0,0,12"/>
+          <StackPanel Orientation="Horizontal">
+            <Ellipse Width="8" Height="8" VerticalAlignment="Center" Margin="0,0,8,0">
+              <Ellipse.Style>
+                <Style TargetType="Ellipse">
+                  <Setter Property="Fill" Value="{StaticResource SecondaryTextBrush}"/>
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Text, ElementName=ServerStatusText}" Value="Работает"><Setter Property="Fill" Value="{StaticResource SuccessBrush}"/></DataTrigger>
+                    <DataTrigger Binding="{Binding Text, ElementName=ServerStatusText}" Value="Ошибка"><Setter Property="Fill" Value="{StaticResource ErrorBrush}"/></DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Ellipse.Style>
+            </Ellipse>
+            <TextBlock Text="{Binding Text, ElementName=ServerStatusText, StringFormat='Сервер: {0}'}" Foreground="{DynamicResource SecondaryTextBrush}"/>
+          </StackPanel>
+        </StackPanel>
       </DockPanel>
     </Border>
     <Grid Grid.Column="1" Margin="32">
@@ -28,12 +44,75 @@
       </ScrollViewer>
       <Grid x:Name="DevicesPanel" Visibility="Collapsed">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-        <DockPanel LastChildFill="True"><Button DockPanel.Dock="Right" Click="CreatePairing" Content="Добавить телефон" Margin="16,0,0,0" VerticalAlignment="Center"/><StackPanel><TextBlock Text="Устройства" FontSize="30" FontWeight="SemiBold"/><TextBlock Text="Телефоны с доступом к компьютеру" Foreground="{DynamicResource SecondaryTextBrush}"/></StackPanel></DockPanel>
-        <Grid Grid.Row="1" Margin="0,24,0,0"><ListBox ScrollViewer.HorizontalScrollBarVisibility="Disabled" x:Name="DevicesList" BorderThickness="0" Background="Transparent"><ListBox.ItemTemplate><DataTemplate><Border Style="{StaticResource Card}" Margin="0,0,0,10"><DockPanel><Button Style="{StaticResource DestructiveButton}" Margin="16,0,0,0" VerticalAlignment="Center" DockPanel.Dock="Right" Tag="{Binding Id}" Click="RevokeDevice"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" Margin="0,0,8,0"/><TextBlock Text="Отвязать"/></StackPanel></Button><DockPanel><TextBlock Text="&#xE8EA;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,14,0"/><StackPanel><TextBlock Text="{Binding Name}" TextWrapping="Wrap" FontSize="17" FontWeight="SemiBold"/><TextBlock Text="{Binding LastSeenDisplay}" Foreground="{DynamicResource SecondaryTextBrush}"/></StackPanel></DockPanel></DockPanel></Border></DataTemplate></ListBox.ItemTemplate></ListBox>
-          <Border x:Name="PairingCard" Visibility="Collapsed" Style="{StaticResource Card}" HorizontalAlignment="Center" VerticalAlignment="Center"><StackPanel Width="300"><TextBlock Text="Сканируйте QR-код" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"/><TextBlock Text="Сетевой интерфейс" Margin="0,16,0,6"/><ComboBox x:Name="PairingInterfaceBox" DisplayMemberPath="Name" SelectedValuePath="Id" SelectionChanged="PairingInterfaceChanged"/><TextBlock x:Name="PairingErrorText" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{DynamicResource SecondaryTextBrush}"/><Border Background="White" Padding="10" CornerRadius="10" Margin="0,16" HorizontalAlignment="Center"><Image x:Name="QrImage" Width="250" Height="250"/></Border><TextBlock x:Name="PairingExpiryText" TextAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}"/><Button Content="Закрыть" Click="ClosePairing"/></StackPanel></Border></Grid>
+        <DockPanel LastChildFill="True">
+          <Button x:Name="AddPhoneButton" DockPanel.Dock="Right" Click="CreatePairing" Content="Добавить телефон" Margin="12,0,0,0" VerticalAlignment="Center"/>
+          <StackPanel>
+            <TextBlock Text="Устройства" FontSize="30" FontWeight="SemiBold"/>
+            <TextBlock Text="Телефоны с доступом к компьютеру" Foreground="{DynamicResource SecondaryTextBrush}"/>
+          </StackPanel>
+        </DockPanel>
+        <DockPanel Grid.Row="1" Margin="0,24,0,0" LastChildFill="True">
+          <Border x:Name="PairingCard" DockPanel.Dock="Right" Visibility="Collapsed" Width="268" Margin="12,0,0,0" Style="{StaticResource InlineCard}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel>
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Padding="8,4" MinHeight="30" Click="ClosePairing" Content="×" AutomationProperties.Name="Закрыть панель сопряжения"/>
+                  <TextBlock Text="Добавить телефон" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </DockPanel>
+                <TextBlock Text="Сетевой интерфейс" Margin="0,16,0,6"/>
+                <ComboBox x:Name="PairingInterfaceBox" DisplayMemberPath="Name" SelectedValuePath="Id" SelectionChanged="PairingInterfaceChanged" AutomationProperties.Name="Сетевой интерфейс" Padding="8,5"/>
+                <TextBlock x:Name="PairingErrorText" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                <TextBlock Text="Сканируйте QR-код в PC Remote" Margin="0,14,0,0" TextAlignment="Center"/>
+                <Border Background="White" Padding="8" CornerRadius="10" Margin="0,10,0,12" HorizontalAlignment="Center">
+                  <Image x:Name="QrImage" Width="194" Height="194" RenderOptions.BitmapScalingMode="NearestNeighbor" AutomationProperties.Name="QR-код сопряжения"/>
+                </Border>
+                <TextBlock x:Name="PairingExpiryText" TextAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}"/>
+              </StackPanel>
+            </ScrollViewer>
+          </Border>
+          <DockPanel LastChildFill="True">
+            <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="14" Padding="10,5" Margin="0,0,0,12" HorizontalAlignment="Left">
+              <TextBlock x:Name="DevicesCountBadge" Foreground="{DynamicResource AccentBrush}"/>
+            </Border>
+            <Grid>
+              <TextBlock x:Name="DevicesEmpty" Text="Сопряжённых телефонов пока нет." Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,12,0,0" Visibility="Collapsed"/>
+              <ListBox ScrollViewer.HorizontalScrollBarVisibility="Disabled" x:Name="DevicesList" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource TextBrush}">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <Border Style="{StaticResource InlineCard}" Margin="0,0,0,10">
+                      <DockPanel>
+                        <Button Style="{StaticResource DestructiveButton}" Padding="10,6" MinHeight="36" Margin="8,0,0,0" VerticalAlignment="Center" DockPanel.Dock="Right" Tag="{Binding Id}" Click="RevokeDevice" Content="Отвязать"/>
+                        <TextBlock DockPanel.Dock="Left" Text="&#xE8EA;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                        <StackPanel>
+                          <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold"/>
+                          <TextBlock Text="{Binding LastSeenDisplay}" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </Grid>
+          </DockPanel>
+        </DockPanel>
       </Grid>
       <ScrollViewer x:Name="SettingsPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel><TextBlock Text="Настройки" FontSize="30" FontWeight="SemiBold"/><TextBlock Text="Поведение PC Remote" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,4,0,24"/>
+          <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+            <StackPanel>
+              <TextBlock Text="Цвет акцента" FontWeight="SemiBold" Margin="0,0,0,8"/>
+              <ComboBox x:Name="AccentChoice" HorizontalAlignment="Left" MinWidth="178" Padding="8,5" SelectionChanged="AccentChanged" AutomationProperties.Name="Цвет акцента">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate>
+                    <StackPanel Orientation="Horizontal">
+                      <Ellipse Width="14" Height="14" Fill="{Binding Swatch}" Stroke="#54606B" StrokeThickness="1" Margin="0,0,8,0"/>
+                      <TextBlock Text="{Binding Label}"/>
+                    </StackPanel>
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </StackPanel>
+          </Border>
           <Border Style="{StaticResource Card}" Margin="0,0,0,14"><CheckBox x:Name="AutoStartCheck" Content="Запускать при входе в Windows" Checked="AutoStartChanged" Unchecked="AutoStartChanged"/></Border>
           <Border Style="{StaticResource Card}" Margin="0,0,0,14"><StackPanel><TextBlock Text="Имя компьютера" FontWeight="SemiBold" Margin="0,0,0,12"/><DockPanel><Button DockPanel.Dock="Right" Content="Сохранить" Click="SaveName" Margin="12,0,0,0"/><TextBox x:Name="ComputerNameBox"/></DockPanel></StackPanel></Border>
           <Border Style="{StaticResource Card}" Margin="0,0,0,14"><StackPanel><TextBlock Text="Обновления" FontWeight="SemiBold" Margin="0,0,0,8"/><TextBlock x:Name="VersionText" Foreground="{DynamicResource SecondaryTextBrush}"/><Button Style="{StaticResource SecondaryButton}" x:Name="UpdateButton" Content="Проверить обновления" Click="CheckUpdates" HorizontalAlignment="Left" Margin="0,14,0,0"/><TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" Margin="0,10,0,0" Foreground="{DynamicResource SecondaryTextBrush}"/></StackPanel></Border>

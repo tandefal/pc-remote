@@ -1,6 +1,6 @@
 param(
-    [string]$Version = '1.0.7',
-    [int]$VersionCode = 8,
+    [string]$Version = '1.0.13',
+    [int]$VersionCode = 14,
     [ValidateSet('All', 'Windows', 'Android')]
     [string]$Platform = 'All',
     [string]$JdkPath = 'C:\Program Files\Java\jdk-17',

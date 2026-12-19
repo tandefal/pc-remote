@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,7 +26,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,9 +58,16 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
+        val appearance = getSharedPreferences("appearance", MODE_PRIVATE)
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
-            PCRemoteTheme { PCRemoteApp(state, viewModel, updates, ::scanQr) }
+            var accent by remember { mutableStateOf(RemoteAccent.fromId(appearance.getString("accent", null))) }
+            PCRemoteTheme(accent) {
+                PCRemoteApp(state, viewModel, updates, accent, { selected ->
+                    accent = selected
+                    appearance.edit().putString("accent", selected.id).apply()
+                }, ::scanQr)
+            }
         }
     }
     override fun onStart() { super.onStart(); viewModel.startActive() }
@@ -67,7 +79,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun PCRemoteApp(state: UiState, vm: MainViewModel, updates: UpdateViewModel, scan: ((String) -> Unit, (String) -> Unit) -> Unit) {
+@Composable private fun PCRemoteApp(state: UiState, vm: MainViewModel, updates: UpdateViewModel, accent: RemoteAccent, onAccent: (RemoteAccent) -> Unit, scan: ((String) -> Unit, (String) -> Unit) -> Unit) {
     var showMore by remember { mutableStateOf(false) }
     if (showMore && state.credentials != null) {
         ModalBottomSheet(onDismissRequest = { showMore = false }) {
@@ -88,8 +100,19 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-    Scaffold(bottomBar = {
-        NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
+    val scheme = MaterialTheme.colorScheme
+    val railShape = RoundedCornerShape(28.dp)
+    Scaffold(containerColor = scheme.background, bottomBar = {
+        NavigationBar(
+            modifier = Modifier.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
+                .clip(railShape)
+                .background(Brush.linearGradient(listOf(
+                    lerp(scheme.surface, scheme.primary, .16f), scheme.surfaceContainerLow,
+                    lerp(scheme.surface, scheme.primary, .12f)
+                )))
+                .border(1.dp, Brush.linearGradient(listOf(scheme.primary.copy(alpha = .65f), scheme.outlineVariant, scheme.primary.copy(alpha = .45f))), railShape),
+            containerColor = Color.Transparent, tonalElevation = 0.dp, windowInsets = WindowInsets(0, 0, 0, 0)
+        ) {
             if (state.credentials != null) {
                 NavItem(state.page == Page.HOME, Icons.Outlined.Home, "Главная") { vm.select(Page.HOME) }
                 NavItem(state.page == Page.SYSTEM, Icons.Outlined.MonitorHeart, "Система") { vm.select(Page.SYSTEM) }
@@ -108,7 +131,7 @@ class MainActivity : ComponentActivity() {
                 Page.SYSTEM -> if (state.connecting) ConnectingScreen(state) else SystemScreen(state)
                 Page.APPS -> if (state.connecting) ConnectingScreen(state) else AppsScreen(state, vm)
                 Page.COMPUTERS -> ComputersScreen(state, vm) { scan(vm::acceptQr, vm::reportError) }
-                Page.SETTINGS -> SettingsScreen(updates)
+                Page.SETTINGS -> SettingsScreen(updates, accent, onAccent)
             }
             if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
             state.error?.let { MessageBanner(it, true, vm::dismissError, Modifier.align(Alignment.BottomCenter)) }
@@ -117,10 +140,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable private fun SettingsScreen(vm: UpdateViewModel) {
+@Composable private fun SettingsScreen(vm: UpdateViewModel, accent: RemoteAccent, onAccent: (RemoteAccent) -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 24.dp)) {
         item { Text("Настройки", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold) }
+        item { AccentPicker(accent, onAccent) }
         item {
             RemoteCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -139,6 +163,25 @@ class MainActivity : ComponentActivity() {
         state.release?.let { release ->
             item { Text(release.notes.ifBlank { "Новая версия PC Remote" }) }
             item { Button(onClick = if (state.apk == null) vm::download else vm::install, enabled = !state.busy) { Text(if (state.apk == null) "Скачать обновление" else "Установить") } }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun AccentPicker(accent: RemoteAccent, onAccent: (RemoteAccent) -> Unit) {
+    RemoteCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Цвет акцента", style = MaterialTheme.typography.titleMedium)
+            Text("Меняет кнопки, навигацию и графики", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RemoteAccent.entries.forEach { option ->
+                    FilterChip(
+                        selected = accent == option, onClick = { onAccent(option) },
+                        label = { Text(option.label) },
+                        leadingIcon = { Box(Modifier.size(16.dp).clip(RoundedCornerShape(50)).background(option.color)) }
+                    )
+                }
+            }
         }
     }
 }
@@ -171,7 +214,14 @@ class MainActivity : ComponentActivity() {
         contentPadding = PaddingValues(top = 28.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { Text(state.credentials?.name.orEmpty(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item {
+            Text("Система", style = MaterialTheme.typography.headlineMedium)
+            Text(
+                listOfNotNull(state.credentials?.name, if (state.online) "В сети" else "Нет соединения").joinToString(" · "),
+                style = MaterialTheme.typography.labelLarge,
+                color = if (state.online) RemoteSuccess else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         item { MonitoringPanel(state) }
     }
 }
@@ -181,26 +231,58 @@ class MainActivity : ComponentActivity() {
     var confirmReboot by remember { mutableStateOf(false) }
     if (confirmShutdown) Confirm("Выключить компьютер?", "Все несохранённые данные могут быть потеряны.", { confirmShutdown = false; vm.shutdown() }, { confirmShutdown = false })
     if (confirmReboot) Confirm("Перезагрузить компьютер?", "Сохраните данные в открытых приложениях перед перезагрузкой.", { confirmReboot = false; vm.reboot() }, { confirmReboot = false })
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentPadding = PaddingValues(top = 28.dp, bottom = 24.dp)) {
+    val ready = state.online && !state.loading
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal = 20.dp),
+        contentPadding = PaddingValues(vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item { Text("PC Remote", style = MaterialTheme.typography.headlineMedium) }
         item {
-            Text("Главная", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(12.dp))
             RemoteCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Icon(Icons.Outlined.Computer, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text(state.credentials?.name ?: "Компьютер", style = MaterialTheme.typography.headlineMedium)
-                    val statusColor = if (state.online) RemoteSuccess else MaterialTheme.colorScheme.onSurfaceVariant
-                    Surface(color = statusColor.copy(alpha = 0.10f), shape = RoundedCornerShape(8.dp)) {
-                        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(if (state.online) Icons.Outlined.CheckCircle else Icons.Outlined.CloudOff, null, Modifier.size(18.dp), tint = statusColor)
+                Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
+                        Icon(Icons.Outlined.Computer, null, Modifier.padding(14.dp).size(34.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(state.credentials?.name ?: "Компьютер", style = MaterialTheme.typography.titleLarge)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val statusColor = if (state.online) RemoteSuccess else MaterialTheme.colorScheme.onSurfaceVariant
+                            Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(statusColor))
                             Text(if (state.online) "В сети" else "Нет соединения", color = statusColor, style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(28.dp))
         }
-        item { ActionCard(Icons.Outlined.Lock, if (state.locked == true) "Компьютер заблокирован" else "Заблокировать", if (state.locked == true) "Сеанс Windows заблокирован" else "Заблокировать текущий сеанс Windows", state.online && !state.loading && state.locked == false, action = vm::lock); Spacer(Modifier.height(16.dp)); ActionCard(Icons.Outlined.RestartAlt, "Перезагрузить", "Перезапустить компьютер", state.online && !state.loading) { confirmReboot = true }; Spacer(Modifier.height(16.dp)); ActionCard(Icons.Outlined.PowerSettingsNew, "Выключить", "Корректно выключить компьютер", state.online && !state.loading, destructive = true) { confirmShutdown = true } }
+        item { Text("Управление", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp)) }
+        item {
+            Button(onClick = vm::lock, enabled = ready && state.locked == false, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp), shape = MaterialTheme.shapes.large) {
+                Icon(Icons.Outlined.Lock, null)
+                Spacer(Modifier.width(10.dp))
+                Text(if (state.locked == true) "Компьютер заблокирован" else "Заблокировать")
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PowerTile(Icons.Outlined.RestartAlt, "Перезагрузить", ready, Modifier.weight(1f)) { confirmReboot = true }
+                PowerTile(Icons.Outlined.PowerSettingsNew, "Выключить", ready, Modifier.weight(1f)) { confirmShutdown = true }
+            }
+        }
+    }
+}
+
+@Composable private fun PowerTile(icon: ImageVector, label: String, enabled: Boolean, modifier: Modifier, action: () -> Unit) {
+    OutlinedButton(onClick = action, enabled = enabled, modifier = modifier.heightIn(min = 76.dp),
+        shape = MaterialTheme.shapes.large, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        )) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(icon, null)
+            Text(label, textAlign = TextAlign.Center)
+        }
     }
 }
 
@@ -232,24 +314,6 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable private fun ActionCard(icon: ImageVector, title: String, subtitle: String, enabled: Boolean, destructive: Boolean = false, action: () -> Unit) {
-    val accent = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    Card(onClick = action, enabled = enabled, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface,
-            disabledContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f)),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Surface(shape = RoundedCornerShape(14.dp), color = accent.copy(alpha = if (enabled) 0.12f else 0.05f)) {
-                Icon(icon, null, Modifier.padding(13.dp).size(26.dp), tint = accent.copy(alpha = if (enabled) 1f else 0.4f))
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.5f))
             }
         }
     }
