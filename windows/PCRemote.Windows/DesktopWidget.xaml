@@ -12,6 +12,14 @@
     </Style>
   </Window.Resources>
   <Grid>
+    <Border BorderBrush="#DB90B8CC" BorderThickness="2" CornerRadius="19" IsHitTestVisible="False">
+      <Border.Background>
+        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+          <GradientStop Color="#8C203545" Offset="0"/>
+          <GradientStop Color="#79121C2B" Offset="1"/>
+        </LinearGradientBrush>
+      </Border.Background>
+    </Border>
     <StackPanel Margin="17">
       <DockPanel Margin="0,0,0,12">
         <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Padding="9,3" MinHeight="30"
@@ -29,7 +37,7 @@
         <ItemsControl ItemsSource="{Binding Tiles}">
           <ItemsControl.ItemTemplate>
             <DataTemplate>
-              <Border Style="{StaticResource InlineCard}" Background="#30101A21" BorderBrush="#44758B98" Margin="0,0,0,6" Padding="10,8" CornerRadius="11">
+              <Border Style="{StaticResource InlineCard}" Background="#3A080E18" BorderBrush="#60758B98" Margin="0,0,0,6" Padding="10,8" CornerRadius="11">
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel>
@@ -43,7 +51,7 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
       </ScrollViewer>
-      <Border Style="{StaticResource InlineCard}" Background="#30101A21" BorderBrush="#44758B98" Padding="10,8" CornerRadius="11">
+      <Border Style="{StaticResource InlineCard}" Background="#3A080E18" BorderBrush="#60758B98" Padding="10,8" CornerRadius="11">
         <DockPanel LastChildFill="True">
           <TextBlock DockPanel.Dock="Right" Text="{Binding MemoryValue}" Foreground="{DynamicResource AccentBrush}" FontSize="14" FontWeight="SemiBold"/>
           <TextBlock Text="Память" FontWeight="SemiBold"/>

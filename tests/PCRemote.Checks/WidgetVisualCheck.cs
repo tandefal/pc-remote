@@ -22,11 +22,12 @@ internal static class WidgetVisualCheck
                 var widget = (Window)Activator.CreateInstance(assembly.GetType("PCRemote.Windows.DesktopWidget", true)!,
                     [telemetry, false, null, null])!;
                 var visual = (FrameworkElement)widget.Content;
-                visual.Measure(new System.Windows.Size(widget.Width, double.PositiveInfinity));
-                var height = (int)Math.Ceiling(visual.DesiredSize.Height);
-                var width = (int)widget.Width;
-                visual.Arrange(new Rect(0, 0, width, height));
-                visual.UpdateLayout();
+                widget.Left = -10000;
+                widget.Top = -10000;
+                widget.Show();
+                widget.UpdateLayout();
+                var height = (int)Math.Ceiling(visual.ActualHeight);
+                var width = (int)Math.Ceiling(visual.ActualWidth);
 
                 var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
                 bitmap.Render(visual);
@@ -37,13 +38,15 @@ internal static class WidgetVisualCheck
                     return pixel[3];
                 }
 
+                var corner = AlphaAt(0, 0);
+                var border = AlphaAt(1, 40);
                 var background = AlphaAt(10, 40);
                 var card = AlphaAt(220, 70);
                 var button = AlphaAt(318, 24);
-                Console.WriteLine($"Widget alpha (0-255): background={background}, card={card}, button={button}");
+                Console.WriteLine($"Widget alpha (0-255): corner={corner}, border={border}, background={background}, card={card}, button={button}");
                 if (!widget.AllowsTransparency || widget.Background is not SolidColorBrush { Color.A: 0 }
-                    || background > 2 || card is < 30 or > 100 || button < 245)
-                    throw new InvalidOperationException("Widget must have a clear background, translucent cards and opaque controls.");
+                    || corner > 2 || border < 200 || background is < 110 or > 145 || card < background + 15 || card > 195 || button < 245)
+                    throw new InvalidOperationException("Widget must have clear corners, a visible border, a translucent panel with distinct cards, and opaque controls.");
 
                 if (output is not null)
                 {
