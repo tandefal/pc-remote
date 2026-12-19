@@ -37,6 +37,7 @@ public partial class App : System.Windows.Application
         MainWindow = window;
         _tray = new TrayService(window, ExitAsync);
         if (!e.Args.Contains("--background")) window.Show();
+        window.RestoreWidget();
         _ = ListenForActivationAsync(window, _lifetime.Token);
 
         try { await _server.StartAsync(_lifetime.Token); }
@@ -78,6 +79,7 @@ public partial class App : System.Windows.Application
     public async Task ExitAsync()
     {
         _lifetime?.Cancel();
+        if (MainWindow is MainWindow ui) await ui.StopMonitoringAsync();
         if (_server is not null) await _server.DisposeAsync();
         _tray?.Dispose();
         _mutex?.ReleaseMutex();

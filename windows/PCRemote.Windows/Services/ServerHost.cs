@@ -227,5 +227,7 @@ public sealed class ServerHost(SecureStore store, AppSettings settings, PairingS
         return ip.IsIPv6LinkLocal || (b[0] & 0xFE) == 0xFC;
     }
     private static Task WriteError(HttpContext c, int status, string code, string message) { c.Response.StatusCode = status; return c.Response.WriteAsJsonAsync(new ApiError(code, message, c.TraceIdentifier)); }
+    internal SystemMetrics SampleLocalMetrics() => _monitor.Sample();
+
     public async ValueTask DisposeAsync() { StopAdvertisement(); _saveLifetime.Cancel(); if (_saveLoop is not null) await _saveLoop; if (_app is not null) { await _app.StopAsync(TimeSpan.FromSeconds(5)); await _app.DisposeAsync(); } await FlushSeenAsync(); _monitor.Dispose(); _saveLifetime.Dispose(); _certificate?.Dispose(); }
 }

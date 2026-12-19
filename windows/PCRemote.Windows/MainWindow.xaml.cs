@@ -18,6 +18,9 @@ public partial class MainWindow : Window
     private bool _allowClose;
 
     public MainWindow(AppSettings settings, SecureStore store, PairingService pairing, ServerHost server)
+        : this(settings, store, pairing, server, server.SampleLocalMetrics) { }
+
+    internal MainWindow(AppSettings settings, SecureStore store, PairingService pairing, ServerHost server, Func<SystemMetrics> readMetrics)
     {
         InitializeComponent();
         _settings = settings; _store = store; _pairing = pairing; _server = server;
@@ -29,6 +32,7 @@ public partial class MainWindow : Window
         AccentChoice.SelectedItem = ThemeService.FindAccent(settings.AccentId);
         ThemeService.ApplyAccent(this, ThemeService.FindAccent(settings.AccentId));
         RefreshDevices();
+        InitMonitoring(readMetrics);
         server.StateChanged += (_, state) => Dispatcher.Invoke(() =>
         {
             ServerStatusText.Text = state.ServerRunning ? "Работает" : "Остановлен";
@@ -40,6 +44,7 @@ public partial class MainWindow : Window
     {
         if (!IsLoaded || AccentChoice.SelectedItem is not ThemeService.Accent accent) return;
         ThemeService.ApplyAccent(this, accent);
+        if (_widget is not null) ThemeService.ApplyAccent(_widget, accent);
         lock (_settings) _settings.AccentId = accent.Id;
         await _store.SaveAsync(_settings);
     }
@@ -77,7 +82,7 @@ public partial class MainWindow : Window
     private void ShowDevices(object s, RoutedEventArgs e) { RefreshDevices(); ShowPanel(DevicesPanel); }
     private void ShowSettings(object s, RoutedEventArgs e) => ShowPanel(SettingsPanel);
     private void OnSourceInitialized(object? sender, EventArgs e) => ThemeService.ApplyWindow(this);
-    private void ShowPanel(UIElement panel) { HomeButton.Tag = panel == HomePanel ? "Selected" : null; DevicesButton.Tag = panel == DevicesPanel ? "Selected" : null; SettingsButton.Tag = panel == SettingsPanel ? "Selected" : null; HomePanel.Visibility = DevicesPanel.Visibility = SettingsPanel.Visibility = Visibility.Collapsed; panel.Visibility = Visibility.Visible; }
+    private void ShowPanel(UIElement panel) { HomeButton.Tag = panel == HomePanel ? "Selected" : null; DevicesButton.Tag = panel == DevicesPanel ? "Selected" : null; SettingsButton.Tag = panel == SettingsPanel ? "Selected" : null; HomePanel.Visibility = DevicesPanel.Visibility = SettingsPanel.Visibility = Visibility.Collapsed; panel.Visibility = Visibility.Visible; SyncMonitoring(); }
     private void RefreshDevices()
     {
         lock (_settings)
@@ -87,9 +92,23 @@ public partial class MainWindow : Window
                 x.Id, x.Name,
                 LastSeenDisplay = x.LastSeenUtc is null ? "Ещё не подключалось" : $"Последнее подключение: {x.LastSeenUtc.Value.ToLocalTime():g}"
             }).ToList();
-            DeviceCountText.Text = _settings.Devices.Count.ToString();
+            RefreshHomeDevices();
             DevicesCountBadge.Text = $"Привязано: {_settings.Devices.Count}";
             DevicesEmpty.Visibility = _settings.Devices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    private void RefreshHomeDevices()
+    {
+        lock (_settings)
+        {
+            DeviceCountText.Text = $"Привязано: {_settings.Devices.Count}";
+            HomeDevicesEmpty.Visibility = _settings.Devices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            HomeDevices.ItemsSource = _settings.Devices.OrderByDescending(x => x.LastSeenUtc).Take(3).Select(x => new
+            {
+                x.Name,
+                LastSeenDisplay = x.LastSeenUtc is null ? "Ещё не подключался" : $"Был в сети {x.LastSeenUtc.Value.ToLocalTime():g}"
+            }).ToArray();
         }
     }
 

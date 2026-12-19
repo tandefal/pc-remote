@@ -7,7 +7,7 @@ public sealed record DeviceMetrics(string Id, string Name, double? Load, double?
 public sealed record MemoryMetrics(ulong Total, ulong Available, ulong Used, double Usage);
 public sealed record SystemMetrics(DateTimeOffset SampledAt, DeviceMetrics Cpu, DeviceMetrics[] Gpus, MemoryMetrics? Memory, long UptimeSeconds);
 
-// One cached sample shared by all authorized SSE subscribers; no idle polling.
+// One cached sample shared by authorized SSE subscribers and visible local UI.
 public sealed class SystemMonitor : IDisposable
 {
     private readonly object gate = new();

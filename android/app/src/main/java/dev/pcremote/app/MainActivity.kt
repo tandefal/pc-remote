@@ -211,7 +211,7 @@ class MainActivity : ComponentActivity() {
 @Composable private fun SystemScreen(state: UiState) {
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 20.dp),
-        contentPadding = PaddingValues(top = 28.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(top = 22.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -237,19 +237,47 @@ class MainActivity : ComponentActivity() {
         contentPadding = PaddingValues(vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item { Text("PC Remote", style = MaterialTheme.typography.headlineMedium) }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Outlined.Computer, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                Text("PC Remote", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+                FilledTonalIconButton(onClick = { vm.select(Page.SETTINGS) }) {
+                    Icon(Icons.Outlined.Settings, "Настройки")
+                }
+            }
+        }
         item {
             RemoteCard(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
-                        Icon(Icons.Outlined.Computer, null, Modifier.padding(14.dp).size(34.dp), tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        val scheme = MaterialTheme.colorScheme
+                        val display = MaterialTheme.shapes.medium
+                        Box(
+                            Modifier.size(width = 88.dp, height = 68.dp).clip(display)
+                                .background(Brush.linearGradient(listOf(scheme.primaryContainer, scheme.surface)))
+                                .border(1.dp, scheme.primary.copy(alpha = .24f), display),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Outlined.Computer, null, Modifier.size(43.dp), tint = scheme.primary)
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(state.credentials?.name ?: "Компьютер", style = MaterialTheme.typography.titleLarge)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val statusColor = if (state.online) RemoteSuccess else scheme.onSurfaceVariant
+                                Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(statusColor))
+                                Text(if (state.online) "В сети" else "Нет соединения", color = statusColor, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
                     }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(state.credentials?.name ?: "Компьютер", style = MaterialTheme.typography.titleLarge)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val statusColor = if (state.online) RemoteSuccess else MaterialTheme.colorScheme.onSurfaceVariant
-                            Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(statusColor))
-                            Text(if (state.online) "В сети" else "Нет соединения", color = statusColor, style = MaterialTheme.typography.labelLarge)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Outlined.Lan, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Локальная сеть", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        state.credentials?.host?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -267,6 +295,23 @@ class MainActivity : ComponentActivity() {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PowerTile(Icons.Outlined.RestartAlt, "Перезагрузить", ready, Modifier.weight(1f)) { confirmReboot = true }
                 PowerTile(Icons.Outlined.PowerSettingsNew, "Выключить", ready, Modifier.weight(1f)) { confirmShutdown = true }
+            }
+        }
+        item {
+            RemoteCard(Modifier.fillMaxWidth().clickable { vm.select(Page.SYSTEM) }) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Outlined.MonitorHeart, null, tint = MaterialTheme.colorScheme.primary)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Состояние системы", style = MaterialTheme.typography.titleMedium)
+                        val load = state.monitoring?.cpu?.load
+                        val memory = state.monitoring?.memory?.usage
+                        val summary = listOfNotNull(load?.let { "ЦП ${it.toInt()} %" }, memory?.let { "Память ${it.toInt()} %" })
+                        Text(summary.ifEmpty { listOf("ЦП, видеокарта и память") }.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }

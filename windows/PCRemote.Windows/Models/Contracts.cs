@@ -6,6 +6,10 @@ public sealed class AppSettings
     public string ComputerName { get; set; } = Environment.MachineName;
     public int Port { get; set; } = 49821;
     public string AccentId { get; set; } = "mint";
+    public bool ShowDesktopWidget { get; set; }
+    public bool DesktopWidgetTopmost { get; set; }
+    public double? DesktopWidgetLeft { get; set; }
+    public double? DesktopWidgetTop { get; set; }
     public List<TrustedDevice> Devices { get; set; } = [];
     public List<string> PairedInterfaceIds { get; set; } = [];
     public string? CertificatePfx { get; set; }

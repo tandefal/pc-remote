@@ -1,0 +1,49 @@
+<Window x:Class="PCRemote.Windows.DesktopWidget" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:ClassModifier="internal" Title="PC Remote · Виджет" Width="352" SizeToContent="Height" MaxHeight="540" WindowStyle="None" ResizeMode="NoResize"
+        AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ShowActivated="False"
+        FontFamily="Segoe UI" Foreground="{DynamicResource TextBrush}" UseLayoutRounding="True">
+  <Border Background="{DynamicResource NavBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="21" Padding="16">
+    <StackPanel>
+      <DockPanel Margin="0,0,0,12">
+        <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Padding="9,3" MinHeight="30"
+                Content="×" Click="CloseWidget" AutomationProperties.Name="Закрыть виджет"/>
+        <Button DockPanel.Dock="Right" x:Name="PinButton" Style="{StaticResource SecondaryButton}" Padding="9,3" MinHeight="30" Margin="0,0,6,0"
+                Click="TogglePin"/>
+        <Border Background="Transparent" Cursor="SizeAll" MouseLeftButtonDown="DragWidget" Margin="0,0,6,0">
+          <StackPanel>
+            <TextBlock Text="PC Remote" FontSize="16" FontWeight="SemiBold"/>
+            <TextBlock Text="Виджет системы" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"/>
+          </StackPanel>
+        </Border>
+      </DockPanel>
+      <ScrollViewer MaxHeight="280" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ItemsControl ItemsSource="{Binding Tiles}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Style="{StaticResource InlineCard}" Margin="0,0,0,6" Padding="10,8" CornerRadius="11">
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding Temperature}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Text="{Binding Value}" Foreground="{DynamicResource AccentBrush}" FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+      <Border Style="{StaticResource InlineCard}" Padding="10,8" CornerRadius="11">
+        <DockPanel LastChildFill="True">
+          <TextBlock DockPanel.Dock="Right" Text="{Binding MemoryValue}" Foreground="{DynamicResource AccentBrush}" FontSize="14" FontWeight="SemiBold"/>
+          <TextBlock Text="Память" FontWeight="SemiBold"/>
+        </DockPanel>
+      </Border>
+      <DockPanel Margin="2,10,2,0">
+        <TextBlock DockPanel.Dock="Right" Text="{Binding Uptime}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"/>
+        <TextBlock Text="{Binding UpdateLabel}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"/>
+      </DockPanel>
+    </StackPanel>
+  </Border>
+</Window>
