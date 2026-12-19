@@ -4,17 +4,21 @@
         FontFamily="Segoe UI" Foreground="{DynamicResource TextBrush}" UseLayoutRounding="True">
   <Window.Resources>
     <SolidColorBrush x:Key="SecondaryTextBrush" Color="#DBE7ED"/>
+    <Style TargetType="TextBlock">
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="Effect">
+        <Setter.Value><DropShadowEffect Color="Black" BlurRadius="4" ShadowDepth="1" Opacity="1"/></Setter.Value>
+      </Setter>
+    </Style>
   </Window.Resources>
   <Grid>
-    <Border Background="{DynamicResource NavBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-            CornerRadius="21" Opacity="0.68" IsHitTestVisible="False"/>
     <StackPanel Margin="17">
       <DockPanel Margin="0,0,0,12">
         <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Padding="9,3" MinHeight="30"
                 Content="×" Click="CloseWidget" AutomationProperties.Name="Закрыть виджет"/>
         <Button DockPanel.Dock="Right" x:Name="PinButton" Style="{StaticResource SecondaryButton}" Padding="9,3" MinHeight="30" Margin="0,0,6,0"
                 Click="TogglePin"/>
-        <Border Background="Transparent" Cursor="SizeAll" MouseLeftButtonDown="DragWidget" Margin="0,0,6,0">
+        <Border Background="#01000000" Cursor="SizeAll" MouseLeftButtonDown="DragWidget" Margin="0,0,6,0">
           <StackPanel>
             <TextBlock Text="PC Remote" FontSize="16" FontWeight="SemiBold"/>
             <TextBlock Text="Виджет системы" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"/>

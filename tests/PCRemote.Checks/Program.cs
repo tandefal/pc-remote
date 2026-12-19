@@ -10,6 +10,12 @@ using System.Diagnostics;
 using PCRemote.Windows.Models;
 using PCRemote.Windows.Services;
 
+if (args.Contains("--widget-visual"))
+{
+    WidgetVisualCheck.Run(args.FirstOrDefault(x => x.StartsWith("--widget-png="))?[13..]);
+    return;
+}
+
 if (args.Contains("--test-window"))
 {
     var thread = new Thread(() =>

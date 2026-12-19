@@ -12,6 +12,7 @@ jobs:
           dotnet-version: 8.0.x
       - run: dotnet build tests/PCRemote.Checks -c Release
       - run: dotnet run --no-build --project tests/PCRemote.Checks -c Release -- --storage-only
+      - run: dotnet run --no-build --project tests/PCRemote.Checks -c Release -- --widget-visual
   android:
     runs-on: ubuntu-latest
     steps:
