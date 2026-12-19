@@ -2,8 +2,13 @@
         x:ClassModifier="internal" Title="PC Remote · Виджет" Width="352" SizeToContent="Height" MaxHeight="540" WindowStyle="None" ResizeMode="NoResize"
         AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ShowActivated="False"
         FontFamily="Segoe UI" Foreground="{DynamicResource TextBrush}" UseLayoutRounding="True">
-  <Border Background="{DynamicResource NavBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="21" Padding="16">
-    <StackPanel>
+  <Window.Resources>
+    <SolidColorBrush x:Key="SecondaryTextBrush" Color="#DBE7ED"/>
+  </Window.Resources>
+  <Grid>
+    <Border Background="{DynamicResource NavBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+            CornerRadius="21" Opacity="0.68" IsHitTestVisible="False"/>
+    <StackPanel Margin="17">
       <DockPanel Margin="0,0,0,12">
         <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Padding="9,3" MinHeight="30"
                 Content="×" Click="CloseWidget" AutomationProperties.Name="Закрыть виджет"/>
@@ -20,7 +25,7 @@
         <ItemsControl ItemsSource="{Binding Tiles}">
           <ItemsControl.ItemTemplate>
             <DataTemplate>
-              <Border Style="{StaticResource InlineCard}" Margin="0,0,0,6" Padding="10,8" CornerRadius="11">
+              <Border Style="{StaticResource InlineCard}" Background="#30101A21" BorderBrush="#44758B98" Margin="0,0,0,6" Padding="10,8" CornerRadius="11">
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel>
@@ -34,7 +39,7 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
       </ScrollViewer>
-      <Border Style="{StaticResource InlineCard}" Padding="10,8" CornerRadius="11">
+      <Border Style="{StaticResource InlineCard}" Background="#30101A21" BorderBrush="#44758B98" Padding="10,8" CornerRadius="11">
         <DockPanel LastChildFill="True">
           <TextBlock DockPanel.Dock="Right" Text="{Binding MemoryValue}" Foreground="{DynamicResource AccentBrush}" FontSize="14" FontWeight="SemiBold"/>
           <TextBlock Text="Память" FontWeight="SemiBold"/>
@@ -45,5 +50,5 @@
         <TextBlock Text="{Binding UpdateLabel}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"/>
       </DockPanel>
     </StackPanel>
-  </Border>
+  </Grid>
 </Window>
