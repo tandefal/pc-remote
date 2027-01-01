@@ -1,0 +1,75 @@
+[package]
+name = "pcremote"
+version = "1.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Управление компьютером с телефона по локальной сети"
+publish = false
+
+[[bin]]
+name = "PCRemote"
+path = "src/main.rs"
+
+[features]
+# Снимки экрана для документации с выдуманными данными.
+demo = []
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "glow"] }
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+p12 = "0.6"
+parking_lot = "0.12"
+png = "0.18"
+qrcodegen = "1.8"
+raw-window-handle = "0.6"
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+ring = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+windows-registry = "0.6"
+
+[dependencies.windows]
+version = "0.62"
+features = [
+    "Foundation",
+    "Security_Cryptography",
+    "Storage_Streams",
+    "Wdk_Graphics_Direct3D",
+    "Web_Http",
+    "Web_Http_Headers",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_NetworkManagement_Dns",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Environment",
+    "Win32_System_LibraryLoader",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Shutdown",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[dev-dependencies]
+hyper = { version = "1", features = ["client"] }
+
+[build-dependencies]
+embed-resource = "3"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true

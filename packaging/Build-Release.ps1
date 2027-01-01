@@ -1,15 +1,21 @@
-param(
-    [string]$Version = '1.0.14',
-    [int]$VersionCode = 15,
+﻿param(
+    # Для Windows берётся из windows/Cargo.toml, для Android её нужно указать.
+    [string]$Version = '',
+    [int]$VersionCode = 0,
     [ValidateSet('All', 'Windows', 'Android')]
     [string]$Platform = 'All',
     [string]$JdkPath = 'C:\Program Files\Java\jdk-17',
-    [string]$InnoCompiler = '',
     [switch]$InitializeSigningKey
 )
 $ErrorActionPreference = 'Stop'
-if ($Version -notmatch '^\d+\.\d+\.\d+$' -or $VersionCode -lt 1) { throw 'Укажите версию X.Y.Z и положительный VersionCode.' }
 $projectRoot = Split-Path -Parent $PSScriptRoot
+if ($Platform -ne 'Android') {
+    $cargoVersion = [regex]::Match((Get-Content -Raw (Join-Path $projectRoot 'windows\Cargo.toml')), '(?m)^version = "(.+?)"').Groups[1].Value
+    if (!$Version) { $Version = $cargoVersion }
+    if ($Version -ne $cargoVersion) { throw "В windows\Cargo.toml указана версия $cargoVersion. Сначала поставьте там $Version." }
+}
+if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Укажите версию X.Y.Z.' }
+if ($Platform -ne 'Windows' -and $VersionCode -lt 1) { throw 'Укажите VersionCode больше, чем у прошлого APK.' }
 $signingDirectory = Join-Path $projectRoot 'artifacts\signing'
 $signingConfig = Join-Path $signingDirectory 'credentials.xml'
 $keyPath = Join-Path $signingDirectory 'pcremote-release.jks'
@@ -30,22 +36,30 @@ if ($Platform -ne 'Windows') {
     if (!(Test-Path $keyPath) -or !(Test-Path $signingConfig)) { throw 'Нет постоянного ключа. Для первого выпуска добавьте -InitializeSigningKey.' }
 }
 if ($Platform -ne 'Android') {
-    if (!$InnoCompiler) {
-        $candidates = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "$projectRoot\artifacts\tools\inno\ISCC.exe")
-        $InnoCompiler = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-    }
-    if (!$InnoCompiler -or !(Test-Path $InnoCompiler)) { throw 'Нужен Inno Setup 6. Укажите -InnoCompiler с путём к ISCC.exe.' }
+    # Без Rust на компьютере сборка идёт в контейнере.
+    $localRust = Get-Command cargo -ErrorAction SilentlyContinue
+    if (!$localRust -and !(Get-Command docker -ErrorAction SilentlyContinue)) { throw 'Нужен Rust или Docker.' }
 }
 Push-Location $projectRoot
 try {
     $assetPaths = @()
     if ($Platform -ne 'Android') {
-        $publishDirectory = Join-Path $projectRoot ("artifacts\publish-$Version-" + [Guid]::NewGuid().ToString('N'))
-        & dotnet publish windows\PCRemote.Windows\PCRemote.Windows.csproj -c Release -r win-x64 --self-contained true -p:Version=$Version -o $publishDirectory
-        if ($LASTEXITCODE -ne 0) { throw 'Ошибка сборки Windows.' }
-        & $InnoCompiler "/DAppVersion=$Version" "/DPublishDir=$publishDirectory" packaging\windows\PCRemote.iss
-        if ($LASTEXITCODE -ne 0) { throw 'Ошибка сборки установщика.' }
-        $assetPaths += Join-Path $releaseDirectory "PCRemote-Windows-$Version-Setup.exe"
+        $target = 'x86_64-pc-windows-msvc'
+        if ($localRust) {
+            Push-Location windows
+            try {
+                & cargo build --release --locked --target $target
+                if ($LASTEXITCODE -ne 0) { throw 'Ошибка сборки Windows.' }
+                Copy-Item "target\$target\release\PCRemote.exe" $releaseDirectory -Force
+            } finally { Pop-Location }
+        } else {
+            # Тома с компилятором, крейтами и MSVC SDK общие с другими проектами; каких нет, Docker создаст.
+            & docker run --rm -v "${projectRoot}:/work" -w /work/windows -e CARGO_TARGET_DIR=/target `
+                -v rust-rustup:/usr/local/rustup -v musichub-cargo:/usr/local/cargo/registry -v musichub-xwin:/root/.cache -v pc-remote-target:/target `
+                messense/cargo-xwin:0.25.0 sh -c "rustup toolchain install stable --profile minimal -t $target && cargo +stable xwin build --release --locked --target $target && cp /target/$target/release/PCRemote.exe /work/artifacts/release/"
+            if ($LASTEXITCODE -ne 0) { throw 'Ошибка сборки Windows.' }
+        }
+        $assetPaths += Join-Path $releaseDirectory 'PCRemote.exe'
     }
     if ($Platform -ne 'Windows') {
         $credential = Import-Clixml $signingConfig
@@ -62,8 +76,9 @@ try {
         $assetPaths += Join-Path $releaseDirectory "PCRemote-Android-$Version.apk"
     }
     $lines = $assetPaths | ForEach-Object { $hash = Get-FileHash -Algorithm SHA256 -LiteralPath $_; "$($hash.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_))" }
-    $lines | Set-Content -Encoding ascii (Join-Path $releaseDirectory "SHA256SUMS-$Version.txt")
+    [IO.File]::WriteAllText((Join-Path $releaseDirectory "SHA256SUMS-$Version.txt"), ($lines -join "`n") + "`n")
     Write-Host "Готовые файлы: $releaseDirectory"
+    if ($Platform -ne 'Android') { Write-Host "Тег релиза для Windows: v$Version. По нему программа узнаёт о новой версии." }
     if ($Platform -ne 'Windows') { Write-Host "Сохраните резервную копию $signingDirectory. credentials.xml читается только этим пользователем Windows." }
 } finally {
     'PCREMOTE_KEYSTORE','PCREMOTE_STORE_PASSWORD','PCREMOTE_KEY_PASSWORD' | ForEach-Object { Remove-Item "Env:$_" -ErrorAction SilentlyContinue }

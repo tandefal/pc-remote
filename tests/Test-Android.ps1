@@ -6,14 +6,17 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
-$dotnetExe = Join-Path $env:ProgramFiles 'dotnet\dotnet.exe'
 $adbExe = Join-Path $SdkPath 'platform-tools\adb.exe'
 $env:JAVA_HOME = $JdkPath
 $env:ANDROID_HOME = $SdkPath
 Push-Location $projectRoot
 try {
-    & $dotnetExe build tests\PCRemote.Checks -v:quiet
-    if ($LASTEXITCODE -ne 0) { throw 'Windows checks build failed.' }
+    Push-Location windows
+    try {
+        $build = & cargo test --no-run --locked --message-format=json | ForEach-Object { $_ | ConvertFrom-Json }
+        if ($LASTEXITCODE -ne 0) { throw 'Windows tests build failed.' }
+        $testExe = ($build | Where-Object { $_.reason -eq 'compiler-artifact' -and $_.executable -and $_.profile.test }).executable
+    } finally { Pop-Location }
     Push-Location android
     try {
         & .\gradlew.bat --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
@@ -26,9 +29,10 @@ try {
     $artifactsPath = Join-Path $projectRoot 'artifacts'
     New-Item -ItemType Directory -Force -Path $artifactsPath | Out-Null
     $startedAt = [DateTime]::UtcNow
-    $testProcess = Start-Process -FilePath $dotnetExe -ArgumentList 'tests\PCRemote.Checks\bin\Debug\net8.0-windows\PCRemote.Checks.dll','--android' -WindowStyle Hidden -WorkingDirectory $projectRoot -RedirectStandardOutput (Join-Path $artifactsPath 'integration.log') -RedirectStandardError (Join-Path $artifactsPath 'integration-error.log') -PassThru
+    $sessionPath = Join-Path $artifactsPath 'checks-session.json'
+    $env:PCREMOTE_SESSION = $sessionPath
+    $testProcess = Start-Process -FilePath $testExe -ArgumentList 'server::tests::android_session','--exact','--ignored','--nocapture' -WindowStyle Hidden -WorkingDirectory $projectRoot -RedirectStandardOutput (Join-Path $artifactsPath 'integration.log') -RedirectStandardError (Join-Path $artifactsPath 'integration-error.log') -PassThru
     try {
-        $sessionPath = Join-Path $artifactsPath 'checks-session.json'
         $ready = $false
         for ($attempt = 0; $attempt -lt 240; $attempt++) {
             if ($testProcess.HasExited) { throw 'Integration server failed; see artifacts/integration-error.log.' }

@@ -1,7 +1,6 @@
 # Build output
 artifacts/
-**/bin/
-**/obj/
+windows/target/
 **/build/
 .gradle/
 .gradle-user/

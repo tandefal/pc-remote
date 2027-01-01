@@ -5,14 +5,17 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
-      - run: dotnet build tests/PCRemote.Checks -c Release
-      - run: dotnet run --no-build --project tests/PCRemote.Checks -c Release -- --storage-only
-      - run: dotnet run --no-build --project tests/PCRemote.Checks -c Release -- --widget-visual
+      - run: rustup toolchain install stable --profile minimal -c clippy -c rustfmt && rustup default stable
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --all-features --locked -- -D warnings
+      # Тестам окон и трея нужен обычный рабочий стол, на сервере CI его нет.
+      - run: cargo test --locked -- --skip apps::tests --skip session_state_is_readable
+      - run: cargo build --release --locked
   android:
     runs-on: ubuntu-latest
     steps:
