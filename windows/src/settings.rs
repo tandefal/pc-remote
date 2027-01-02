@@ -36,6 +36,8 @@ pub struct Settings {
     pub paired_interface_ids: Vec<String>,
     pub certificate_pfx: Option<String>,
     pub certificate_password: Option<String>,
+    /// Строка подключения к посреднику для доступа через интернет, см. relay.rs.
+    pub relay: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -64,6 +66,7 @@ impl Default for Settings {
             paired_interface_ids: Vec::new(),
             certificate_pfx: None,
             certificate_password: None,
+            relay: None,
         }
     }
 }

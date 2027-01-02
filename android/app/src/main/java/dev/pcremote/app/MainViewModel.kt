@@ -2,12 +2,14 @@ package dev.pcremote.app
 
 import android.app.Application
 import android.os.Build
+import android.view.Surface
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.pcremote.app.data.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,8 +21,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
 
-data class UiState(val monitoring: SystemMetrics? = null, val history: List<MonitoringPoint> = emptyList(), val credentials: ComputerCredentials? = null, val computers: List<ComputerCredentials> = emptyList(), val online: Boolean = false, val connecting: Boolean = false, val loading: Boolean = false, val apps: List<RemoteApp> = emptyList(), val error: String? = null, val notice: String? = null, val locked: Boolean? = null, val page: Page = Page.HOME, val pairing: Boolean = false)
-enum class Page { HOME, SYSTEM, APPS, COMPUTERS, CONNECT, SETTINGS }
+data class UiState(val monitoring: SystemMetrics? = null, val history: List<MonitoringPoint> = emptyList(), val credentials: ComputerCredentials? = null, val computers: List<ComputerCredentials> = emptyList(), val online: Boolean = false, val connecting: Boolean = false, val loading: Boolean = false, val apps: List<RemoteApp> = emptyList(), val error: String? = null, val notice: String? = null, val locked: Boolean? = null, val page: Page = Page.HOME, val pairing: Boolean = false, val remote: Boolean = false)
+enum class Page { HOME, SCREEN, SYSTEM, APPS, COMPUTERS, CONNECT, SETTINGS }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = (application as PCRemoteApplication).preferences
@@ -30,6 +32,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val initialCredentials = initialRead.getOrNull()?.second
     private val _state = MutableStateFlow(UiState(connecting = initialCredentials != null, credentials = initialCredentials, computers = initialComputers, error = initialRead.exceptionOrNull()?.message, page = if (initialCredentials == null) Page.CONNECT else Page.HOME))
     val state = _state.asStateFlow()
+    private val _screen = MutableStateFlow(ScreenState())
+    val screen = _screen.asStateFlow()
+    /** Открытый сеанс экрана. Вне сеанса нажатия никуда не уходят. */
+    @Volatile var remote: RemoteScreen? = null
+        private set
+    /** Выбранный монитор каждого компьютера: после обрыва связи показываем его же. */
+    private val monitors = mutableMapOf<String, String>()
+    /** `null`, пока список не пришёл. */
+    private val _programs = MutableStateFlow<List<ProgramUsage>?>(null)
+    val programs = _programs.asStateFlow()
     private val discovered = mutableMapOf<String, DiscoveredComputer>()
     private var monitor: Job? = null
     private var pairingTimeout: Job? = null
@@ -142,9 +154,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             val now = android.os.SystemClock.elapsedRealtime()
                             lastMetricsAt = now
                             val history = if (metrics == null) emptyList() else (_state.value.history.filter { now - it.time <= 60_000 } + MonitoringPoint(now, metrics)).takeLast(61)
-                            _state.value = _state.value.copy(monitoring = metrics, history = history, online = true, connecting = false, error = _state.value.error.takeUnless { it == connectionError }, locked = if (data.isNull("locked")) null else data.getBoolean("locked"), apps = list)
+                            _state.value = _state.value.copy(monitoring = metrics, history = history, online = true, remote = api.isRemote(c), connecting = false, error = _state.value.error.takeUnless { it == connectionError }, locked = if (data.isNull("locked")) null else data.getBoolean("locked"), apps = list)
                             connectionError = null
                             retry = 1000L
+                            if (data.has("relay")) rememberRelay(c, data.optJSONObject("relay")?.let { Relay(it.getString("url"), it.getString("key")) })
                         }
                     }
                 } catch (e: CancellationException) { throw e }
@@ -155,6 +168,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 delay(retry)
                 retry = (retry * 2).coerceAtMost(10000L)
             }
+        }
+    }
+    /** Компьютер сообщил, через кого его искать вне дома, или что доступ через интернет отключён. */
+    private fun rememberRelay(computer: ComputerCredentials, relay: Relay?) {
+        if (relay == computer.relay || relay?.url?.startsWith("https://") == false) return
+        try {
+            val updated = computer.copy(relay = relay)
+            prefs.save(updated)
+            _state.value = _state.value.copy(credentials = updated, computers = prefs.loadAll())
+            startMonitor()
+        } catch (e: IOException) { error(e.message ?: "Не удалось сохранить доступ через интернет.") }
+    }
+    /** Показывает экран компьютера, пока жива поверхность. После обрыва подключается снова. */
+    suspend fun watchScreen(surface: Surface) {
+        val computer = _state.value.credentials ?: return
+        try {
+            while (true) {
+                val problem = try {
+                    coroutineScope {
+                        val reading = launch(Dispatchers.IO) {
+                            RemoteScreen(api.screen(computer)).use { session ->
+                                ensureActive()
+                                remote = session
+                                monitors[computer.id]?.let(session::show)
+                                session.run(surface) { _screen.value = it }
+                            }
+                        }
+                        // Чтение из сети отменой не прервать: его прерывает закрытый сокет
+                        try { reading.join() } finally { remote?.close(); remote = null }
+                    }
+                    null
+                } catch (e: ApiException) { e.message }
+                catch (_: IOException) { null }
+                _screen.value = ScreenState(problem = problem ?: "Связь с экраном прервалась, подключаемся снова…")
+                delay(1500)
+            }
+        } finally { _screen.value = ScreenState() }
+    }
+    fun showMonitor(id: String) {
+        _state.value.credentials?.let { monitors[it.id] = id }
+        remote?.show(id)
+    }
+    /** Обновляет список процессов, пока он на экране. */
+    suspend fun watchProcesses() {
+        val computer = _state.value.credentials ?: return
+        _programs.value = null
+        while (true) {
+            try { _programs.value = withContext(Dispatchers.IO) { api.processes(computer) } }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                // Остальное — обрыв связи: прежний список остаётся, следующая попытка через две секунды
+                if (e is ApiException && e.status == 404) { _programs.value = emptyList(); error(OUTDATED); return }
+            }
+            delay(2000)
         }
     }
     private fun forgetRevoked(computer: ComputerCredentials) {

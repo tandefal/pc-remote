@@ -5,13 +5,14 @@ use crate::{
     commands::{self, Outcome},
     identity, net,
     pairing::{self, PairRequest},
+    relay, screen,
     settings::{DEFAULT_PORT, Settings},
 };
 use http_body_util::{BodyExt, Full, Limited, combinators::BoxBody};
 use hyper::{
     Method, Request, Response, StatusCode,
     body::{Body, Bytes, Frame, Incoming},
-    header::{AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE},
+    header::{AUTHORIZATION, CACHE_CONTROL, CONNECTION, CONTENT_TYPE, UPGRADE},
     server::conn::http1,
     service::service_fn,
 };
@@ -29,6 +30,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::{
+    io::{AsyncRead, AsyncWrite},
     net::{TcpListener, TcpStream},
     sync::{Semaphore, mpsc},
     task::spawn_blocking,
@@ -40,12 +42,26 @@ const MAX_BODY: usize = 16 * 1024;
 const MAX_CONNECTIONS: usize = 64;
 const REQUESTS_PER_MINUTE: u32 = 120;
 const EVENT_INTERVAL: Duration = Duration::from_secs(2);
+const SCREEN_PROTOCOL: &str = "pcremote-screen";
 
 type Reply = Response<BoxBody<Bytes, Infallible>>;
+type Ended = Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+/// Откуда пришёл телефон.
+#[derive(Clone, Copy)]
+pub enum Peer {
+    Local {
+        local: Ipv4Addr,
+        remote: Ipv4Addr,
+    },
+    /// Через посредника: тот пропускает лишь телефоны, которым этот компьютер передал ключ, пока они были дома.
+    Relay,
+}
 
 /// Запускает сервер и не возвращается. Если порт занят, объясняет это в окне и пробует снова.
 pub async fn run(core: Arc<Core>) {
     tokio::spawn(maintain(core.clone()));
+    tokio::spawn(relay::run(core.clone()));
     let listener = loop {
         if let Ok(listener) = bind(&core, Ipv4Addr::UNSPECIFIED).await {
             break listener;
@@ -106,24 +122,29 @@ pub async fn serve(core: Arc<Core>, listener: TcpListener) {
         let (core, tls) = (core.clone(), tls.clone());
         tokio::spawn(async move {
             let _slot = slot;
-            let _ = connection(core, tls, stream).await;
+            let _ = accept(core, tls, stream).await;
         });
     }
 }
 
-async fn connection(core: Arc<Core>, tls: TlsAcceptor, stream: TcpStream) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+async fn accept(core: Arc<Core>, tls: TlsAcceptor, stream: TcpStream) -> Ended {
     let (IpAddr::V4(local), IpAddr::V4(remote)) = (stream.local_addr()?.ip(), stream.peer_addr()?.ip()) else { return Ok(()) };
     stream.set_nodelay(true)?;
+    connection(core, tls, stream, Peer::Local { local, remote }).await
+}
+
+pub async fn connection(core: Arc<Core>, tls: TlsAcceptor, stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static, peer: Peer) -> Ended {
     let stream = timeout(Duration::from_secs(10), tls.accept(stream)).await??;
     let service = service_fn(|request| {
         let core = core.clone();
-        async move { Ok::<_, Infallible>(route(&core, local, remote, request).await.unwrap_or_else(Failure::into_reply)) }
+        async move { Ok::<_, Infallible>(route(&core, peer, request).await.unwrap_or_else(Failure::into_reply)) }
     });
     http1::Builder::new()
         .timer(TokioTimer::new())
         .header_read_timeout(Duration::from_secs(30))
         .max_buf_size(MAX_BODY)
         .serve_connection(TokioIo::new(stream), service)
+        .with_upgrades()
         .await?;
     Ok(())
 }
@@ -131,6 +152,7 @@ async fn connection(core: Arc<Core>, tls: TlsAcceptor, stream: TcpStream) -> Res
 /// Ошибка, которую телефон показывает пользователю.
 struct Failure(StatusCode, &'static str, &'static str);
 
+const LOCAL_ONLY: Failure = Failure(StatusCode::FORBIDDEN, "local_network_required", "Доступ разрешён только из локальной или выбранной сети.");
 const NOT_FOUND: Failure = Failure(StatusCode::NOT_FOUND, "not_found", "Неизвестный запрос.");
 const UNAUTHORIZED: Failure = Failure(StatusCode::UNAUTHORIZED, "unauthorized", "Требуется действующая авторизация устройства.");
 const INTERNAL: Failure = Failure(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Внутренняя ошибка сервера.");
@@ -150,10 +172,13 @@ fn json_reply(status: StatusCode, value: &impl Serialize) -> Reply {
     reply
 }
 
-async fn route(core: &Arc<Core>, local: Ipv4Addr, remote: Ipv4Addr, request: Request<Incoming>) -> Result<Reply, Failure> {
-    if !net::is_allowed(local, remote, |id| core.pairing.is_interface_allowed(core, id)) {
-        return Err(Failure(StatusCode::FORBIDDEN, "local_network_required", "Доступ разрешён только из локальной или выбранной сети."));
-    }
+async fn route(core: &Arc<Core>, peer: Peer, request: Request<Incoming>) -> Result<Reply, Failure> {
+    let remote = match peer {
+        Peer::Local { local, remote } if net::is_allowed(local, remote, |id| core.pairing.is_interface_allowed(core, id)) => remote,
+        Peer::Local { .. } => return Err(LOCAL_ONLY),
+        // Настоящего адреса посредник не сообщает: предел запросов у всех его телефонов общий.
+        Peer::Relay => Ipv4Addr::UNSPECIFIED,
+    };
     if !core.limiter.allow(remote) {
         return Err(Failure(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "Слишком много запросов. Повторите позже."));
     }
@@ -171,7 +196,12 @@ async fn route(core: &Arc<Core>, local: Ipv4Addr, remote: Ipv4Addr, request: Req
                 }),
             ));
         }
-        ["pair"] if post => return pair(core, request).await,
+        ["pair"] if post => {
+            return match peer {
+                Peer::Local { .. } => pair(core, request).await,
+                Peer::Relay => Err(LOCAL_ONLY),
+            };
+        }
         _ => {}
     }
 
@@ -184,7 +214,13 @@ async fn route(core: &Arc<Core>, local: Ipv4Addr, remote: Ipv4Addr, request: Req
             let apps = spawn_blocking(move || core.apps.list()).await.map_err(|_| INTERNAL)?;
             Ok(json_reply(StatusCode::OK, &apps))
         }
+        ["processes"] if get => {
+            let core = core.clone();
+            let programs = spawn_blocking(move || core.processes.list()).await.map_err(|_| INTERNAL)?;
+            Ok(json_reply(StatusCode::OK, &*programs))
+        }
         ["events"] if get => Ok(events(core.clone(), device)),
+        ["screen"] if get => screen(core, device, request),
         ["commands", "lock"] if post => command(core, device, &request, |_| commands::lock()).await,
         ["commands", "reboot"] if post => command(core, device, &request, |_| commands::reboot()).await,
         ["commands", "shutdown"] if post => command(core, device, &request, |_| commands::shutdown()).await,
@@ -258,6 +294,31 @@ fn parse_uuid(text: &str) -> Option<String> {
     (digits.len() == 32 && digits.bytes().all(|b| b.is_ascii_hexdigit())).then_some(digits)
 }
 
+/// Отдаёт соединение сеансу экрана: после ответа 101 по нему в обе стороны идут сообщения из screen.rs.
+fn screen(core: &Arc<Core>, device: String, mut request: Request<Incoming>) -> Result<Reply, Failure> {
+    if request.headers().get(UPGRADE).is_none_or(|protocol| protocol != SCREEN_PROTOCOL) {
+        return Err(Failure(StatusCode::UPGRADE_REQUIRED, "upgrade_required", "Для показа экрана нужно постоянное соединение."));
+    }
+    let upgrade = hyper::upgrade::on(&mut request);
+    let (worker, phone) = (core.clone(), device.clone());
+    let session = tokio::spawn(async move {
+        if let Ok(stream) = upgrade.await {
+            worker.notify();
+            screen::session(worker.clone(), phone, TokioIo::new(stream)).await;
+            worker.notify();
+        }
+    });
+    // Один сеанс на телефон: новый закрывает прежний, который мог повиснуть при обрыве связи.
+    if let Some(previous) = core.screens.lock().insert(device, session.abort_handle()) {
+        previous.abort();
+    }
+    let mut reply = Response::new(Full::default().boxed());
+    *reply.status_mut() = StatusCode::SWITCHING_PROTOCOLS;
+    reply.headers_mut().insert(CONNECTION, "upgrade".parse().expect("верный заголовок"));
+    reply.headers_mut().insert(UPGRADE, SCREEN_PROTOCOL.parse().expect("верный заголовок"));
+    Ok(reply)
+}
+
 /// Поток состояния: снимок каждые две секунды, пока телефон подключён и доступ не отозван.
 fn events(core: Arc<Core>, device: String) -> Reply {
     let (sender, receiver) = mpsc::channel::<Bytes>(1);
@@ -287,9 +348,14 @@ fn events(core: Arc<Core>, device: String) -> Reply {
 }
 
 fn state(core: &Core) -> String {
-    let computer_id = core.store.get().computer_id.clone();
+    let (computer_id, relay) = {
+        let settings = core.store.get();
+        (settings.computer_id.clone(), settings.relay.as_deref().and_then(relay::Address::parse))
+    };
     json!({
         "computerId": computer_id, "locked": commands::is_locked(), "apps": core.apps.list(), "monitoring": *core.monitor.sample(),
+        // Телефон запоминает адрес посредника дома, а пользуется им вдали от него.
+        "relay": relay.map(|address| json!({ "url": address.url(), "key": address.phone_key() })),
     })
     .to_string()
 }
@@ -350,7 +416,7 @@ impl Limiter {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::{
         net::Adapter,
@@ -360,13 +426,17 @@ mod tests {
     use hyper::client::conn::http1 as client;
     use serde_json::Value;
     use std::{net::SocketAddr, path::PathBuf};
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        task::AbortHandle,
+    };
     use tokio_rustls::{
         TlsConnector,
         rustls::{
             ClientConfig, DigitallySignedStruct, Error, SignatureScheme,
             client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
             crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature},
-            pki_types::{CertificateDer, ServerName, UnixTime},
+            pki_types::{CertificateDer, ServerName, UnixTime, pem::PemObject},
         },
     };
 
@@ -400,22 +470,33 @@ mod tests {
         }
     }
 
-    struct Phone {
-        address: SocketAddr,
-        fingerprint: String,
-        token: String,
+    pub struct Phone {
+        pub address: SocketAddr,
+        pub fingerprint: String,
+        pub token: String,
     }
 
     impl Phone {
-        #[expect(deprecated)]
         async fn open(&self, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> Response<Incoming> {
+            let stream = TcpStream::connect(self.address).await.unwrap();
+            self.open_over(stream, method, path, headers, body).await
+        }
+
+        #[expect(deprecated)]
+        pub async fn open_over(
+            &self,
+            stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+            method: &str,
+            path: &str,
+            headers: &[(&str, &str)],
+            body: &str,
+        ) -> Response<Incoming> {
             let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
             let config = ClientConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().unwrap();
             let config = config.dangerous().with_custom_certificate_verifier(Arc::new(Pin(self.fingerprint.clone(), provider))).with_no_client_auth();
-            let stream = TcpStream::connect(self.address).await.unwrap();
             let stream = TlsConnector::from(Arc::new(config)).connect("pc-remote.local".try_into().unwrap(), stream).await.unwrap();
             let (mut sender, connection) = client::handshake(TokioIo::new(stream)).await.unwrap();
-            tokio::spawn(connection);
+            tokio::spawn(connection.with_upgrades());
             let mut request = Request::builder().method(method).uri(path).header("host", "pc");
             if !self.token.is_empty() {
                 request = request.header("authorization", format!("Bearer {}", self.token));
@@ -459,7 +540,7 @@ mod tests {
         (core, path, phone, secret)
     }
 
-    async fn next_event(response: &mut Response<Incoming>) -> String {
+    pub async fn next_event(response: &mut Response<Incoming>) -> String {
         let mut event = Vec::new();
         while !event.ends_with(b"\n\n") {
             let frame = timeout(Duration::from_secs(15), response.body_mut().frame()).await.expect("событие не пришло");
@@ -540,6 +621,67 @@ mod tests {
         assert!(next_event(&mut events).await.starts_with("data: "));
     }
 
+    /// Снимает настоящие мониторы, но смотрит только на размеры и виды кадров: что на экране, остаётся на нём.
+    #[tokio::test]
+    async fn live_screen_reaches_the_phone() {
+        let core = Arc::new(Core::open(legacy()).unwrap());
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(serve(core.clone(), listener));
+        let mut phone = Phone { address, fingerprint: LEGACY_FINGERPRINT.into(), token: "wrong".into() };
+        let wanted = [("connection", "upgrade"), ("upgrade", SCREEN_PROTOCOL)];
+        assert_eq!(phone.send("GET", "/api/v1/screen", &wanted, "").await.0, 401);
+        phone.token = "legacy-token".into();
+        assert_eq!(phone.get("/api/v1/screen").await.0, 426);
+
+        let programs = phone.get("/api/v1/processes").await.1;
+        assert!(programs.as_array().unwrap().len() > 5 && programs[0]["cpu"].is_number() && programs[0]["name"].is_string());
+
+        let response = phone.open("GET", "/api/v1/screen", &wanted, "").await;
+        assert_eq!(response.status(), 101);
+        let mut stream = TokioIo::new(hyper::upgrade::on(response).await.unwrap());
+        async fn read(stream: &mut (impl AsyncRead + Unpin)) -> (u8, Vec<u8>) {
+            let length = timeout(Duration::from_secs(10), stream.read_u32()).await.expect("сообщение не пришло").unwrap();
+            let mut body = vec![0; length as usize];
+            stream.read_exact(&mut body).await.unwrap();
+            (body.remove(0), body)
+        }
+        async fn tell(stream: &mut (impl AsyncWrite + Unpin), message: Value) {
+            let message = message.to_string();
+            stream.write_u32(message.len() as u32).await.unwrap();
+            stream.write_all(message.as_bytes()).await.unwrap();
+            stream.flush().await.unwrap();
+        }
+        let (kind, state) = read(&mut stream).await;
+        let state: Value = serde_json::from_slice(&state).unwrap();
+        assert_eq!((kind, &state["problem"]), (0, &Value::Null));
+        let monitors = state["monitors"].as_array().unwrap().clone();
+        for monitor in &monitors {
+            tell(&mut stream, json!({ "type": "monitor", "id": monitor["id"] })).await;
+            let (mut shown, mut frames) = (false, 0);
+            while !shown || frames < 5 {
+                let (kind, body) = read(&mut stream).await;
+                if kind == 0 {
+                    let state: Value = serde_json::from_slice(&body).unwrap();
+                    shown = state["monitor"] == monitor["id"];
+                    frames = 0;
+                } else if shown {
+                    assert_eq!(crate::screen::tests::units(&body).contains(&5), frames == 0, "поток начинается с опорного кадра");
+                    frames += 1;
+                }
+                tell(&mut stream, json!({ "type": "shown" })).await;
+            }
+        }
+        // Второй сеанс того же телефона закрывает первый, а отзыв доступа — и второй.
+        let second = phone.open("GET", "/api/v1/screen", &wanted, "").await;
+        let mut second = TokioIo::new(hyper::upgrade::on(second).await.unwrap());
+        while stream.read_u8().await.is_ok() {}
+        core.store.update(|settings| settings.devices.clear()).unwrap();
+        while second.read_u8().await.is_ok() {}
+        sleep(Duration::from_millis(50)).await;
+        assert!(core.screens.lock().values().all(AbortHandle::is_finished));
+    }
+
     #[tokio::test]
     async fn wrong_codes_and_frequent_requests_are_limited() {
         let (core, _, phone, secret) = start().await;
@@ -578,18 +720,35 @@ mod tests {
     }
 
     /// Сервер для tests/Test-Android.ps1: три минуты ждёт настоящий Android-клиент.
-    /// Данные для подключения кладёт в файл из `PCREMOTE_SESSION`.
+    /// Данные для подключения кладёт в файл из `PCREMOTE_SESSION`. Мониторы нарисованы, свои картинки PNG можно дать
+    /// в `PCREMOTE_SCREENS`; мышь и клавиатура не трогаются. С `PCREMOTE_RELAY` сервер доступен и через посредника,
+    /// чей корневой сертификат лежит в `PCREMOTE_RELAY_CA`.
     #[tokio::test]
     #[ignore = "нужен эмулятор Android"]
     async fn android_session() {
         let core = Arc::new(Core::open(temporary()).unwrap());
         core.store.update(|settings| settings.computer_name = "Проверка PC Remote".into()).unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        crate::screen::tests::paint(std::env::var("PCREMOTE_SCREENS").ok().as_deref());
+        if let Ok(relay) = std::env::var("PCREMOTE_RELAY") {
+            core.store.update(|settings| settings.relay = Some(relay)).unwrap();
+            let mut roots = tokio_rustls::rustls::RootCertStore::empty();
+            roots.add(CertificateDer::from_pem_file(std::env::var("PCREMOTE_RELAY_CA").unwrap()).unwrap()).unwrap();
+            tokio::spawn(relay::run_with(core.clone(), roots));
+        }
+        let port = std::env::var("PCREMOTE_PORT").ok().and_then(|port| port.parse().ok()).unwrap_or(0);
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
         tokio::spawn(serve(core.clone(), listener));
         let code: Value = serde_json::from_str(&core.pairing.start(&core, &adapter())).unwrap();
         let session = json!({ "id": code["id"], "port": port, "cert": code["cert"], "secret": code["secret"] });
         std::fs::write(std::env::var("PCREMOTE_SESSION").unwrap(), session.to_string()).unwrap();
-        sleep(pairing::LIFETIME).await;
+        let started = Instant::now();
+        while started.elapsed() < pairing::LIFETIME {
+            sleep(Duration::from_millis(500)).await;
+            let input = crate::input::tests::sent();
+            if !input.is_empty() {
+                println!("ввод: {} | курсор {:?}", input.join(" "), crate::input::tests::cursor());
+            }
+        }
     }
 }

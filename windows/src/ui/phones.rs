@@ -90,6 +90,7 @@ impl App {
         }
         for device in devices {
             let online = self.core().online.lock().contains_key(&device.id);
+            let watching = self.core().screens.lock().get(&device.id).is_some_and(|session| !session.is_finished());
             let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
             let glyph = Rect::from_center_size(pos2(row.left() + 16.0, row.center().y), vec2(30.0, 50.0));
             let lit = ui.ctx().animate_bool_with_time(ui.scope_id().with(&device.id), online, 0.35);
@@ -100,12 +101,13 @@ impl App {
             let words = Rect::from_min_max(pos2(row.left() + 50.0, row.top()), pos2(row.right() - if asking { 232.0 } else { 124.0 }, row.bottom()));
             let status = match (asking, online, device.last_seen_utc.as_deref().and_then(clock::describe)) {
                 (true, ..) => "Доступ прекратится сразу".into(),
+                _ if watching => "Смотрит на экран компьютера".into(),
                 (_, true, _) => "На связи".into(),
                 (_, _, Some(time)) => format!("Подключался {time}"),
                 (_, _, None) => "Ещё не подключался".into(),
             };
             line(ui, Rect::from_min_size(words.min + vec2(0.0, 15.0), vec2(words.width(), 24.0)), text(&device.name, strong(16.5), LIGHT));
-            let color = if online && !asking { self.look.lines[0] } else { LIGHT.gamma_multiply(0.66) };
+            let color = if (online || watching) && !asking { self.look.lines[0] } else { LIGHT.gamma_multiply(0.66) };
             line(ui, Rect::from_min_size(words.min + vec2(0.0, 39.0), vec2(words.width(), 20.0)), text(status, body(13.5), color));
 
             within(ui, row, Layout::right_to_left(Align::Center), |ui| {
@@ -119,6 +121,9 @@ impl App {
                 }
                 if button(ui, &self.look, Style::Danger, "", "Отвязать").clicked() {
                     self.save(|settings| settings.devices.retain(|d| d.id != device.id));
+                    if let Some(session) = self.core().screens.lock().remove(&device.id) {
+                        session.abort();
+                    }
                     self.phones.unpairing = None;
                 }
                 if button(ui, &self.look, Style::Quiet, "", "Отмена").clicked() {

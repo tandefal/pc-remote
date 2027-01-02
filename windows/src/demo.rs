@@ -20,11 +20,12 @@ use std::{
 const STEP: f64 = 1.5;
 
 /// Имя снимка, экран и цвет корпуса.
-pub const SCENES: [(&str, Scene, &str); 11] = [
+pub const SCENES: [(&str, Scene, &str); 12] = [
     ("windows-home", Scene::Home, "mint"),
     ("windows-phones", Scene::Pairing, "mint"),
     ("windows-widget", Scene::Widget, "mint"),
     ("windows-settings", Scene::Settings, "lavender"),
+    ("windows-relay", Scene::Relay, "lavender"),
     ("color-sky", Scene::Home, "sky"),
     ("color-lavender", Scene::Home, "lavender"),
     ("color-rose", Scene::Home, "rose"),
@@ -39,6 +40,8 @@ pub enum Scene {
     Home,
     Pairing,
     Settings,
+    /// Настройки с подключённым доступом через интернет.
+    Relay,
     Widget,
     Empty,
     /// Наименьший размер окна, две видеокарты и длинные имена.

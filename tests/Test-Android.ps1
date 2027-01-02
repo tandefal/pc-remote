@@ -41,9 +41,9 @@ try {
         }
         if (!$ready) { throw 'Integration server did not become ready.' }
         $session = Get-Content -Raw -LiteralPath $sessionPath | ConvertFrom-Json
-        $output = & $adbExe -s $Device shell am instrument -w -r -e id $session.id -e host $HostAddress -e port $session.port -e cert $session.cert -e secret $session.secret dev.pcremote.app.test/androidx.test.runner.AndroidJUnitRunner
+        $output = & $adbExe -s $Device shell am instrument -w -r -e id $session.id -e host $HostAddress -e port $session.port -e cert $session.cert -e secret $session.secret dev.pcremote.app.dev.test/androidx.test.runner.AndroidJUnitRunner
         $output
-        if (($output -join "`n") -notmatch 'OK \(1 test\)') { throw 'Android integration test failed.' }
+        if (($output -join "`n") -notmatch 'OK \(\d+ tests\)') { throw 'Android integration test failed.' }
     } finally {
         # This object is the exact test process created above, never an application found by name.
         if (!$testProcess.HasExited) { $testProcess.Kill(); $testProcess.WaitForExit() }

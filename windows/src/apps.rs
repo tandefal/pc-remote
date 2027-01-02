@@ -263,13 +263,22 @@ fn inspect(pid: u32) -> Option<(Owned<HANDLE>, Target)> {
         if critical.as_bool() || WaitForSingleObject(*process, 0) != WAIT_TIMEOUT || !belongs_to_user(*process)? {
             return None;
         }
-        let mut buffer = [0u16; 1024];
-        let mut length = buffer.len() as u32;
-        QueryFullProcessImageNameW(*process, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &mut length).ok()?;
-        let path = String::from_utf16(&buffer[..length as usize]).ok()?;
-        let started = start_time(*process)?;
+        let (path, started) = (path_of(*process)?, start_time(*process)?);
         Some((process, Target { pid, started, path }))
     }
+}
+
+/// Файл любого процесса, в том числе чужого; `None`, если Windows его не называет.
+pub fn image_path(pid: u32) -> Option<String> {
+    let process = unsafe { Owned::new(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?) };
+    path_of(*process)
+}
+
+fn path_of(process: HANDLE) -> Option<String> {
+    let mut buffer = [0u16; 1024];
+    let mut length = buffer.len() as u32;
+    unsafe { QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &mut length) }.ok()?;
+    String::from_utf16(&buffer[..length as usize]).ok()
 }
 
 fn start_time(process: HANDLE) -> Option<u64> {
@@ -495,7 +504,7 @@ fn face(path: &str) -> Face {
 }
 
 /// Строка из сведений о версии файла: на языке самого файла, иначе на английском.
-fn version_string(path: &str, field: &str) -> Option<String> {
+pub fn version_string(path: &str, field: &str) -> Option<String> {
     let path = HSTRING::from(path);
     unsafe {
         let mut data = vec![0u8; GetFileVersionInfoSizeW(&path, None) as usize];

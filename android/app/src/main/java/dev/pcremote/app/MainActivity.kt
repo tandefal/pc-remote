@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +81,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun PCRemoteApp(state: UiState, vm: MainViewModel, updates: UpdateViewModel, accent: RemoteAccent, onAccent: (RemoteAccent) -> Unit, scan: ((String) -> Unit, (String) -> Unit) -> Unit) {
+    if (state.page == Page.SCREEN) return ScreenPage(vm)
     var showMore by remember { mutableStateOf(false) }
     if (showMore && state.credentials != null) {
         ModalBottomSheet(onDismissRequest = { showMore = false }) {
@@ -127,6 +129,7 @@ class MainActivity : ComponentActivity() {
         Box(Modifier.fillMaxSize().padding(padding).background(MaterialTheme.colorScheme.background)) {
             when (state.page) {
                 Page.CONNECT -> ConnectScreen(state, { scan(vm::acceptQr, vm::reportError) })
+                Page.SCREEN -> Unit // Занимает весь экран, без нижней навигации
                 Page.HOME -> if (state.connecting) ConnectingScreen(state) else HomeScreen(state, vm)
                 Page.SYSTEM -> if (state.connecting) ConnectingScreen(state) else SystemScreen(state)
                 Page.APPS -> if (state.connecting) ConnectingScreen(state) else AppsScreen(state, vm)
@@ -273,9 +276,10 @@ class MainActivity : ComponentActivity() {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Outlined.Lan, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Локальная сеть", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                        Text(if (state.remote) "Через интернет" else "Локальная сеть", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        state.credentials?.host?.takeIf { it.isNotBlank() }?.let {
+                        val address = state.credentials?.relay?.takeIf { state.remote }?.let { java.net.URL(it.url).host } ?: state.credentials?.host
+                        address?.takeIf { it.isNotBlank() }?.let {
                             Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -284,6 +288,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         item { Text("Управление", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp)) }
+        item {
+            NavigationCard(Icons.Outlined.ScreenshotMonitor, "Экран компьютера", "Картинка, мышь и сочетания клавиш") { vm.select(Page.SCREEN) }
+        }
         item {
             Button(onClick = vm::lock, enabled = ready && state.locked == false, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp), shape = MaterialTheme.shapes.large) {
                 Icon(Icons.Outlined.Lock, null)
@@ -298,21 +305,24 @@ class MainActivity : ComponentActivity() {
             }
         }
         item {
-            RemoteCard(Modifier.fillMaxWidth().clickable { vm.select(Page.SYSTEM) }) {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Outlined.MonitorHeart, null, tint = MaterialTheme.colorScheme.primary)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Состояние системы", style = MaterialTheme.typography.titleMedium)
-                        val load = state.monitoring?.cpu?.load
-                        val memory = state.monitoring?.memory?.usage
-                        val summary = listOfNotNull(load?.let { "ЦП ${it.toInt()} %" }, memory?.let { "Память ${it.toInt()} %" })
-                        Text(summary.ifEmpty { listOf("ЦП, видеокарта и память") }.joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            val load = state.monitoring?.cpu?.load
+            val memory = state.monitoring?.memory?.usage
+            val summary = listOfNotNull(load?.let { "ЦП ${it.toInt()} %" }, memory?.let { "Память ${it.toInt()} %" })
+            NavigationCard(Icons.Outlined.MonitorHeart, "Состояние системы", summary.ifEmpty { listOf("ЦП, видеокарта и память") }.joinToString(" · ")) { vm.select(Page.SYSTEM) }
+        }
+    }
+}
+
+@Composable private fun NavigationCard(icon: ImageVector, title: String, subtitle: String, open: () -> Unit) {
+    RemoteCard(Modifier.fillMaxWidth().clickable(onClick = open)) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -367,9 +377,16 @@ class MainActivity : ComponentActivity() {
 @Composable private fun AppsScreen(state: UiState, vm: MainViewModel) {
     var terminate by remember { mutableStateOf<RemoteApp?>(null) }
     terminate?.let { app -> Confirm("Завершить ${app.name} принудительно?", "Несохранённые данные будут потеряны.", { terminate = null; vm.terminate(app.id) }, { terminate = null }) }
+    var processes by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) { Text("Приложения", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)) }
+        Text(if (processes) "Процессы" else "Приложения", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 24.dp, bottom = 12.dp))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+            listOf("Приложения", "Процессы").forEachIndexed { index, label ->
+                SegmentedButton(selected = processes == (index == 1), onClick = { processes = index == 1 }, shape = SegmentedButtonDefaults.itemShape(index, 2)) { Text(label) }
+            }
+        }
         if (!state.online) EmptyState(Icons.Outlined.CloudOff, "Соединение не установлено", "Список появится автоматически после подключения.")
+        else if (processes) ProcessList(state, vm)
         else if (state.apps.isEmpty()) EmptyState(Icons.Outlined.Apps, "Нет открытых приложений", "Откройте приложение на компьютере — список обновится автоматически.")
         else LazyColumn(
             Modifier.weight(1f),

@@ -10,9 +10,13 @@ mod commands;
 #[cfg(feature = "demo")]
 mod demo;
 mod identity;
+mod input;
 mod monitor;
 mod net;
 mod pairing;
+mod processes;
+mod relay;
+mod screen;
 mod server;
 mod settings;
 mod tray;
@@ -21,6 +25,7 @@ mod update;
 
 use parking_lot::Mutex;
 use std::{collections::HashMap, env, path::PathBuf, sync::Arc, thread};
+use tokio::{sync::Notify, task::AbortHandle};
 use tray::Request;
 
 /// Общее состояние сервера и окна.
@@ -30,10 +35,16 @@ pub struct Core {
     pub pairing: pairing::Pairing,
     pub monitor: monitor::Monitor,
     pub apps: apps::Apps,
+    pub processes: processes::Processes,
     pub commands: commands::Commands,
     pub limiter: server::Limiter,
     /// Открытые потоки состояния по идентификатору телефона.
     pub online: Mutex<HashMap<String, usize>>,
+    /// Сеансы экрана по идентификатору телефона, в том числе уже закончившиеся.
+    pub screens: Mutex<HashMap<String, AbortHandle>>,
+    /// Сообщает, что адрес посредника в настройках сменился.
+    pub relay_changed: Notify,
+    link: Mutex<relay::Link>,
     server: Mutex<Server>,
     advertisement: Mutex<Option<net::Advertisement>>,
     /// Контекст открытого окна, чтобы перерисовать его при событиях сервера.
@@ -57,9 +68,13 @@ impl Core {
             pairing: Default::default(),
             monitor: Default::default(),
             apps: Default::default(),
+            processes: Default::default(),
             commands: Default::default(),
             limiter: Default::default(),
             online: Default::default(),
+            screens: Default::default(),
+            relay_changed: Default::default(),
+            link: Default::default(),
             server: Mutex::new(Server::Starting),
             advertisement: Default::default(),
             window: Default::default(),
@@ -76,6 +91,16 @@ impl Core {
 
     fn set_server(&self, state: Server) {
         *self.server.lock() = state;
+        self.notify();
+    }
+
+    /// Связь с посредником для доступа через интернет.
+    pub fn link(&self) -> relay::Link {
+        self.link.lock().clone()
+    }
+
+    fn set_link(&self, link: relay::Link) {
+        *self.link.lock() = link;
         self.notify();
     }
 

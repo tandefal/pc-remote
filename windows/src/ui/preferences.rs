@@ -1,15 +1,19 @@
-//! Настройки: цвет корпуса, имя компьютера, автозапуск, обновление.
+//! Настройки: цвет корпуса, имя компьютера, автозапуск, доступ через интернет, обновление.
 
 use super::{
     App,
     controls::{Style, button, focus_ring, hint, line, toggle},
-    look::{self, DANGER, LIGHT, LOOKS, body, display, icon, strong, text},
+    look::{self, DANGER, LIGHT, LOOKS, Look, body, display, icon, strong, text},
     within,
 };
-use crate::{Core, tray, update};
+use crate::{
+    Core,
+    relay::{Address, Link},
+    tray, update,
+};
 use eframe::egui::{
-    self, Align, CornerRadius, CursorIcon, Frame, Key, Label, Layout, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, WidgetInfo,
-    vec2,
+    self, Align, CornerRadius, CursorIcon, Frame, Key, Label, Layout, Rect, Response, Role, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui,
+    WidgetInfo, vec2,
 };
 use parking_lot::Mutex;
 use std::{sync::Arc, thread};
@@ -21,6 +25,8 @@ const ROW: f32 = 78.0;
 
 pub struct State {
     name: String,
+    /// Строка подключения, пока её вводят.
+    relay: String,
     autostart: bool,
     update: Arc<Mutex<Update>>,
     error: Option<String>,
@@ -40,6 +46,7 @@ impl State {
     pub fn new(core: &Core) -> Self {
         Self {
             name: core.store.get().computer_name.clone(),
+            relay: String::new(),
             autostart: CURRENT_USER.open(RUN_KEY).and_then(|key| key.get_string(RUN_NAME)).is_ok_and(|command| command == autostart_command()),
             update: Arc::new(Mutex::new(Update::Unknown)),
             error: None,
@@ -79,13 +86,15 @@ impl App {
                 self.color(ui);
                 self.name(ui);
                 self.autostart(ui);
+                self.relay(ui);
                 self.updates(ui);
                 ui.add_space(18.0);
-                hint(
-                    ui,
-                    "Подключиться может только телефон, который вы добавили по QR-коду. Соединение зашифровано и не выходит за пределы вашей сети.",
-                    LIGHT.gamma_multiply(0.62),
-                );
+                let reach = match self.core().link() {
+                    Link::Off => "и не выходит за пределы вашей сети",
+                    _ => "от телефона до компьютера: сервер передаёт его, но прочитать не может",
+                };
+                let safety = format!("Подключиться может только телефон, который вы добавили по QR-коду. Соединение зашифровано {reach}.");
+                hint(ui, &safety, LIGHT.gamma_multiply(0.62));
             });
         });
     }
@@ -120,14 +129,9 @@ impl App {
         row(ui, "Имя компьютера", "Его видно на телефоне", |ui| {
             let name = self.preferences.name.trim().to_owned();
             let changed = name != saved && !name.is_empty();
-            let (rect, _) = ui.allocate_exact_size(vec2(270.0, 42.0), Sense::hover());
-            ui.painter().rect_filled(rect, CornerRadius::same(14), LIGHT.gamma_multiply(0.09));
-            let edit = TextEdit::singleline(&mut self.preferences.name).char_limit(64).font(body(15.0)).text_color(LIGHT).frame(Frame::NONE);
-            let response = within(ui, rect.shrink2(vec2(14.0, 0.0)), Layout::left_to_right(Align::Center), |ui| ui.add(edit.desired_width(242.0)));
+            let response = field(ui, &self.look, &mut self.preferences.name, 64, "Имя компьютера", "");
             ui.add_space(10.0);
             let pressed = changed && button(ui, &self.look, Style::Vivid, "", "Сохранить").clicked();
-            response.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "Имя компьютера"));
-            focus_ring(ui, &response, rect.shrink(3.0), 11.0, self.look.case[0]);
             let entered = response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             if (pressed || entered) && changed && self.save(|settings| settings.computer_name = name.clone()) {
                 self.preferences.name = name;
@@ -146,6 +150,43 @@ impl App {
                 }
             }
         });
+    }
+
+    /// Строку подключения выдаёт плагин PC Remote на сервере пользователя.
+    fn relay(&mut self, ui: &mut Ui) {
+        let saved = self.core().store.get().relay.as_deref().and_then(Address::parse);
+        let (link, typed) = (self.core().link(), self.preferences.relay.trim().to_owned());
+        let wrong = !typed.is_empty() && Address::parse(&typed).is_none();
+        let about = match (&saved, &link) {
+            (None, _) if wrong => "Это не строка подключения".into(),
+            (None, _) => "Строка из плагина PC Remote".into(),
+            (Some(address), Link::Ready) => format!("На связи с {}", address.host),
+            (Some(_), Link::Failed(_)) => "Нет связи, пробуем снова".into(),
+            (Some(address), _) => format!("Подключаемся к {}", address.host),
+        };
+        let mut change = None;
+        row(ui, "Доступ через интернет", &about, |ui| {
+            if saved.is_some() {
+                change = button(ui, &self.look, Style::Quiet, "", "Отключить").clicked().then_some(None);
+                return;
+            }
+            let response = field(ui, &self.look, &mut self.preferences.relay, 300, "Строка подключения из плагина PC Remote", "https://…");
+            ui.add_space(10.0);
+            let ready = !typed.is_empty() && !wrong;
+            let pressed = ready && button(ui, &self.look, Style::Vivid, "", "Подключить").clicked();
+            let entered = response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            change = ((pressed || entered) && ready).then_some(Some(typed));
+        });
+        if let (Some(_), Link::Failed(reason)) = (&saved, &link) {
+            ui.add_space(12.0);
+            hint(ui, reason, DANGER);
+        }
+        if let Some(relay) = change
+            && self.save(|settings| settings.relay = relay)
+        {
+            self.preferences.relay.clear();
+            self.core().relay_changed.notify_one();
+        }
     }
 
     fn updates(&mut self, ui: &mut Ui) {
@@ -204,6 +245,18 @@ impl App {
             context.request_repaint();
         });
     }
+}
+
+/// Поле ввода в строке настроек.
+fn field(ui: &mut Ui, look: &Look, value: &mut String, limit: usize, name: &str, example: &str) -> Response {
+    let (rect, _) = ui.allocate_exact_size(vec2(270.0, 42.0), Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::same(14), LIGHT.gamma_multiply(0.09));
+    let example = text(example, body(15.0), LIGHT.gamma_multiply(0.4));
+    let edit = TextEdit::singleline(value).hint_text(example).char_limit(limit).font(body(15.0)).text_color(LIGHT).frame(Frame::NONE);
+    let response = within(ui, rect.shrink2(vec2(14.0, 0.0)), Layout::left_to_right(Align::Center), |ui| ui.add(edit.desired_width(242.0)));
+    response.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, name));
+    focus_ring(ui, &response, rect.shrink(3.0), 11.0, look.case[0]);
+    response
 }
 
 /// Строка настроек: слева название и пояснение, справа управление.

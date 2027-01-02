@@ -289,6 +289,10 @@ impl App {
         match scene {
             Scene::Home | Scene::Widget => self.page = Page::Home,
             Scene::Settings => self.page = Page::Settings,
+            Scene::Relay if self.core().store.get().relay.is_none() => {
+                self.save(|settings| settings.relay = Some("https://pc.example/tunnel#demo".into()));
+                self.core().set_link(crate::relay::Link::Ready);
+            }
             Scene::Pairing if self.page != Page::Phones => self.add_phone(),
             Scene::Empty if !self.core().store.get().devices.is_empty() => {
                 self.save(|settings| settings.devices.clear());
