@@ -344,7 +344,7 @@ class MainActivity : ComponentActivity() {
 @Composable private fun ComputersScreen(state: UiState, vm: MainViewModel, scan: () -> Unit) {
     var removing by remember { mutableStateOf<ComputerCredentials?>(null) }
     removing?.let { computer ->
-        Confirm("Удалить сопряжение с «${computer.name}»?", "Компьютер будет удалён с телефона. Для подключения понадобится новый QR-код. Запись телефона на ПК можно удалить в разделе «Устройства».",
+        Confirm("Удалить сопряжение с «${computer.name}»?", "Компьютер будет удалён с телефона. Для подключения понадобится новый QR-код. Запись телефона на ПК можно удалить в разделе «Телефоны».",
             { removing = null; vm.removeComputer(computer.id) }, { removing = null })
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
