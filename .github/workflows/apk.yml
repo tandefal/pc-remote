@@ -1,0 +1,42 @@
+name: APK релиза
+# Добавляет APK к каждому опубликованному релизу vX.Y.Z. Вручную — к релизу, у которого его ещё нет.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Тег релиза, vX.Y.Z
+        required: true
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Собрать и подписать
+        working-directory: android
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          PCREMOTE_KEYSTORE: ${{ runner.temp }}/pcremote-release.jks
+          PCREMOTE_STORE_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          PCREMOTE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Тег $TAG не похож на vX.Y.Z"; exit 1; }
+          base64 -d <<< "$KEYSTORE" > "$PCREMOTE_KEYSTORE"
+          bash gradlew :app:assembleRelease "-PreleaseVersion=${TAG#v}"
+          mv app/build/outputs/apk/release/app-release.apk "../PCRemote-Android-${TAG#v}.apk"
+      # С другим ключом телефоны не примут обновление
+      - name: Сверить подпись
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs PCRemote-Android-*.apk | grep 58ab9f11d69add1baadbf97bf1c552c1c63a07c96851c162c528dc1a94c8d8d5
+      - run: gh release upload "$TAG" PCRemote-Android-*.apk

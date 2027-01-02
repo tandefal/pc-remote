@@ -152,18 +152,19 @@ APK появится в `android/app/build/outputs/apk/debug/app-debug.apk`. О�
 
 ### Релиз
 
-Версия Windows задаётся в `windows/Cargo.toml`. Если на компьютере нет Rust, скрипт использует Docker.
+1. Поставьте новую версию в `windows/Cargo.toml` и дождитесь успешного CI этого коммита.
+2. Соберите программу для Windows. Если на компьютере нет Rust, скрипт использует Docker. Файл и контрольная сумма появятся в `artifacts/release/`.
+
+   ```powershell
+   .\packaging\Build-Release.ps1 -Platform Windows
+   ```
+
+3. Опубликуйте релиз с тегом `vX.Y.Z` и этими файлами. По тегу программа узнаёт, что вышла новая версия.
+4. APK собирать не нужно: GitHub сам соберёт его из того же тега, подпишет и за несколько минут добавит к релизу как `PCRemote-Android-X.Y.Z.apk`. Если не получилось, откройте этот запуск во вкладке Actions и нажмите «Re-run jobs».
+
+Ключ подписи Android один на все версии: APK с другим ключом не встанет поверх установленного. GitHub берёт ключ из секретов `ANDROID_KEYSTORE` (файл в base64) и `ANDROID_KEY_PASSWORD`. Чтобы собрать такой же APK у себя, положите `pcremote-release.jks` в `artifacts/signing/`, один раз сохраните пароль и запустите сборку:
 
 ```powershell
-.\packaging\Build-Release.ps1 -Platform Windows
-.\packaging\Build-Release.ps1 -Platform Android -Version 1.2.0 -VersionCode 16
+[pscredential]::new('pcremote', (Read-Host 'Пароль' -AsSecureString)) | Export-Clixml artifacts\signing\credentials.xml
+.\packaging\Build-Release.ps1 -Platform Android -Version X.Y.Z
 ```
-
-Файлы и контрольные суммы появятся в `artifacts/release/`. Для Android нужен постоянный ключ подписи: первый раз его создаёт `-InitializeSigningKey`, дальше `VersionCode` каждый раз увеличивается.
-
-Платформы выпускаются независимо: в релиз достаточно положить только то, что изменилось, и файл контрольных сумм.
-
-- **Windows:** файл `PCRemote.exe`, тег `vX.Y.Z` с версией из `windows/Cargo.toml`. По тегу программа узнаёт, что вышла новая версия.
-- **Android:** файл `PCRemote-Android-X.Y.Z.apk`, версия берётся из его имени.
-
-Публиковать можно после успешного CI выпускаемого коммита.

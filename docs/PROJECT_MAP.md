@@ -22,7 +22,7 @@ AGENTS.md                                  постоянные правила �
 CLAUDE.md                                  подключает AGENTS.md и карту, особенности Claude Code
 README.md                                  сборка, установка и использование
 docs/PROJECT_MAP.md                        эта карта
-packaging/Build-Release.ps1                сборка All/Windows/Android, постоянная Android-подпись, SHA-256
+packaging/Build-Release.ps1                сборка для релиза и SHA-256; Android — только с копией ключа подписи
 windows/
   Cargo.toml, Cargo.lock                   версия Windows-приложения и зависимости
   .cargo/config.toml                       статическая среда C: exe не нужен VC++ Redistributable
@@ -57,6 +57,7 @@ android/
   app/src/debug/                           имя отладочной сборки: она ставится рядом с обычной
   app/src/androidTest/                     тест реального HTTPS-клиента на эмуляторе
 .github/workflows/checks.yml               CI: форматирование, clippy, тесты и сборка Windows, сборка и lint Android
+.github/workflows/apk.yml                  APK к каждому релизу: сборка из тега, подпись ключом из секретов
 tests/Test-Android.ps1                     сквозная проверка Android-клиента против Rust-сервера
 ```
 
@@ -132,7 +133,7 @@ Windows хранит настройки в `%LocalAppData%/PCRemote/settings.dat
 | Обнаружение ПК и сеть | `windows/src/net.rs`, Android `data/DiscoveryManager.kt` |
 | Показатели | `windows/src/monitor.rs`, Android `data/Monitoring.kt`, `MonitoringPanel.kt` |
 | Сборка и проверки | `windows/Cargo.toml`, `windows/build.rs`, тесты внутри модулей `windows/src/`, `android/app/build.gradle.kts`, `tests/Test-Android.ps1` |
-| Выпуск и обновления | `packaging/Build-Release.ps1`, `windows/src/update.rs`, Android `UpdateViewModel.kt`, `AndroidManifest.xml`, `res/xml/update_paths.xml` |
+| Выпуск и обновления | `packaging/Build-Release.ps1`, `.github/workflows/apk.yml`, `windows/src/update.rs`, Android `UpdateViewModel.kt`, `AndroidManifest.xml`, `res/xml/update_paths.xml` |
 
 Android `data/` в таблице находится в `android/app/src/main/java/dev/pcremote/app/data/`.
 

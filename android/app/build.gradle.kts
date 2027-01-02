@@ -4,10 +4,13 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Версию релиза задаёт его тег, код растёт вместе с ней: 1.2.0 — 10200.
+val appVersion = providers.gradleProperty("releaseVersion").orElse("1.2.0").get()
+
 android {
     namespace = "dev.pcremote.app"
     compileSdk = 36
-    defaultConfig { applicationId = "dev.pcremote.app"; minSdk = 29; targetSdk = 36; versionCode = providers.gradleProperty("releaseVersionCode").orElse("16").get().toInt(); versionName = providers.gradleProperty("releaseVersion").orElse("1.2.0").get(); testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
+    defaultConfig { applicationId = "dev.pcremote.app"; minSdk = 29; targetSdk = 36; versionCode = appVersion.split('.').fold(0) { code, part -> code * 100 + part.toInt() }; versionName = appVersion; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     signingConfigs {
         create("release") {
             System.getenv("PCREMOTE_KEYSTORE")?.let { storeFile = file(it) }
